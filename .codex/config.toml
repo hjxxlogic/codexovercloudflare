@@ -1,0 +1,2 @@
+[plugins."pstack@codexovercloudflare-local"]
+enabled = true

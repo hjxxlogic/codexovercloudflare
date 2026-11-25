@@ -21,6 +21,10 @@ Agent、CLI、Worker 与网页必须配套升级。原业务明文 HTTP/会话 W
 - 管理：[管理网页](#管理网页)、[远程配置](#远程替换配置与重启)、[Access](#cloudflare-access邮箱授权与管理员邮箱)。
 - 恢复：[断线边界](#断线与当前边界)、[历史保留](#历史保留配额与备份)、[排错](#排错)。
 
+## 在本项目使用 pstack
+
+在受信任的仓库目录开启新的 Codex 会话，即可从技能列表选择 `pstack:poteto-help` 或 `pstack:poteto-mode`。此项目级配置已用 Codex CLI 0.171.0 验证。需要禁用时，将 `.codex/config.toml` 中 `plugins."pstack@codexovercloudflare-local"` 的 `enabled` 改为 `false`，再开启新会话。
+
 ## 组件与权限
 
 | 简称     | 组件                                | 职责与凭证范围                                                 |
