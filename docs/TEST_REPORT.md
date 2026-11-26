@@ -4,6 +4,8 @@
 
 `npm run test:markdown` 使用 Chromium 检查从源码视图打印格式化正文、屏幕外的公式和图表完成渲染、无效图表回退到源码，以及侧栏使用的独立预览链接自动调用打印。测试生成的 A4 文件保存在 `.local/workbench-evidence/markdown-print.pdf`。本次输出共 6 页，提取 PDF 文本核对了文档末尾与 Mermaid 的最后一个节点。
 
+2026-11-26 按用户要求跳过 GitHub Actions，从干净提交 `0efae30ed36401049d0f6326579d9927528df866` 本地构建 Worker 和网页，经 `scripts/deploy-cloud.py` 部署至 [生产主站](https://r.xlogic.cc)。Cloudflare 版本 ID 为 `e5cec498-5fe1-4bf7-a5a0-d5fbf6216144`。线上健康接口返回 `ok=true`、版本 `0.6.26`。部署脚本校验了公开资源字节，另行核对了线上 Mermaid 样式与脚本。网页入口 SHA256 为 `bdd43d8985d6ebf457a699f47157c88eb3f48bbb786404412c2ba09f0c7bf7e9`，Worker 模块 SHA256 为 `1c34c9532b2b1d48ac9ce34bb6029cf2e3d335d694d6f346a409ce60a2bf4936`。本次打印交互验证使用本地 Chromium，部署证据记录 `ciVerified=false`。
+
 ## CW 新建项目
 
 `npm run test:ui:navigation` 使用 Chromium 和模拟 Agent 验证目录逐级进入和返回、按路径跳转、选用现有目录、普通访问身份创建项目、创建子目录后进入确认页，以及最终登记并更新列表。检查了 390px 手机侧栏中的向导布局。截图保存在 `.local/ui-stability/`。
