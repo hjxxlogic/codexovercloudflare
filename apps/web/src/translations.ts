@@ -150,6 +150,8 @@ export const english: Record<string, string> = {
   打开终端: 'Open terminal',
   '终止终端及其子进程？': 'Terminate the terminal and its child processes?',
   终止终端: 'Terminate terminal',
+  '打印为 PDF': 'Print to PDF',
+  正在准备打印: 'Preparing to print',
   下载源码: 'Download source',
   '复制表格 TSV': 'Copy table as TSV',
 

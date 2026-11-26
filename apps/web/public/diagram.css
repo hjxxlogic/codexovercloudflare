@@ -59,3 +59,18 @@ html[data-expanded='true'] svg {
   height: 100%;
   max-width: none !important;
 }
+
+@media print {
+  html,
+  body,
+  #diagram-viewport,
+  #diagram {
+    margin: 0;
+    height: 100%;
+    background: white;
+  }
+  #diagram svg {
+    width: 100%;
+    height: 100%;
+  }
+}

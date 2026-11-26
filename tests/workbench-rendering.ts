@@ -1,4 +1,5 @@
 import { WebSocketServer } from 'ws';
+import { filePreviewUrl } from '../apps/web/src/file-types.ts';
 import { encryptedFixture } from './helpers/encrypted-fixture.ts';
 // Isolated built-web rendering checks. No production credentials or model calls.
 import assert from 'node:assert/strict';
@@ -187,6 +188,40 @@ try {
       node.scrollTop = 0;
     });
   }
+  // Print from source view before scrolling any offscreen diagrams into view.
+  await page.getByRole('button', { name: '源码', exact: true }).click();
+  await page.evaluate(() => {
+    window.print = () => {
+      document.body.dataset.printCalled = 'true';
+    };
+  });
+  await page.getByRole('button', { name: '打印为 PDF' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-print-called',
+    'true',
+    { timeout: 30000 },
+  );
+  await expect(page.locator('.diagram-frame')).toHaveCount(2);
+  await expect(page.locator('.rich-fallback')).toContainText(
+    'invalid diagram syntax',
+  );
+  await expect(page.locator('.katex').first()).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.file-preview-toolbar')).toBeHidden();
+  await expect(page.locator('.document-tools')).toBeHidden();
+  await expect(page.locator('.file-preview-document')).toHaveCSS(
+    'overflow',
+    'visible',
+  );
+  await expect(page.locator('.rich-code pre').first()).toHaveCSS(
+    'white-space',
+    'pre-wrap',
+  );
+  await page.pdf({ format: 'A4', path: join(artifacts, 'markdown-print.pdf') });
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('.source-view')).toBeVisible();
+  await page.getByRole('button', { name: '格式化预览', exact: true }).click();
   await checkDocumentScroll();
   await expect(page.locator('.callout-warning')).toContainText('注意事项');
   await expect(page.locator('table')).toHaveCount(2);
@@ -503,6 +538,28 @@ try {
     [],
     'web interactions never attempt JavaScript string evaluation',
   );
+  const printTab = await browser.newPage();
+  await printTab.addInitScript(() => {
+    window.print = () => {
+      document.body.dataset.printCalls = String(
+        Number(document.body.dataset.printCalls || 0) + 1,
+      );
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  const printHash = new URL(
+    filePreviewUrl('host', 'project', 'report.md', true),
+  ).hash;
+  await printTab.goto(new URL(printHash, page.url()).href);
+  await expect(printTab.locator('body')).toHaveAttribute(
+    'data-print-calls',
+    '1',
+    { timeout: 30000 },
+  );
+  await expect(
+    printTab.getByRole('button', { name: '打印为 PDF' }),
+  ).toBeEnabled();
+  await printTab.close();
   console.log('Advanced Markdown browser checks passed');
 } finally {
   await browser.close();

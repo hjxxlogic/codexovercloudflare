@@ -1630,3 +1630,55 @@ progress {
   font-size: 0.75rem;
   white-space: nowrap;
 }
+
+@media print {
+  :root:has(.file-preview-document) {
+    color-scheme: light;
+    --bg: white;
+    --text: black;
+    --surface: white;
+    --border: #aaa;
+    --muted: #444;
+    --link: #124578;
+    color: black;
+    background: white;
+  }
+  .file-preview-page:has(.file-preview-document),
+  .file-preview-page .file-preview-document {
+    display: block;
+    height: auto;
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+    padding: 0;
+  }
+  .file-preview-page:has(.file-preview-document) .file-preview-toolbar,
+  body:has(.file-preview-document) .action-tooltip,
+  .file-preview-document
+    :is(.document-tools, .document-toc, .code-toolbar, .element-toolbar) {
+    display: none;
+  }
+  .file-preview-document
+    :is(.rich-code, pre, .rich-fallback, .table-scroll, .table-content, table) {
+    max-height: none;
+    overflow: visible;
+  }
+  .file-preview-document pre,
+  .file-preview-document pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .file-preview-document table {
+    table-layout: fixed;
+  }
+  .file-preview-document :is(th, td) {
+    padding: 2pt;
+    overflow-wrap: anywhere;
+  }
+  .file-preview-document :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+  .file-preview-document .callout {
+    background: white;
+  }
+}

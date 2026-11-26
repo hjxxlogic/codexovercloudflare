@@ -1,6 +1,7 @@
 import { IconButton } from '../happier/icon-button.tsx';
 import {
   Children,
+  createContext,
   isValidElement,
   lazy,
   Suspense,
@@ -116,6 +117,8 @@ export function Copy({
   );
 }
 
+const PrintContext = createContext(false);
+
 function AutoRich({
   source,
   kind,
@@ -127,6 +130,7 @@ function AutoRich({
   expanded?: boolean;
   overflow?: (value: boolean) => void;
 }) {
+  const printing = useContext(PrintContext);
   const target = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -144,8 +148,8 @@ function AutoRich({
   }, []);
   return (
     <span ref={target} className="auto-rich">
-      {visible ? (
-        <Suspense fallback={<code>{source}</code>}>
+      {visible || printing ? (
+        <Suspense fallback={<code data-print-pending>{source}</code>}>
           <RichBlock
             source={source}
             kind={kind}
@@ -342,10 +346,12 @@ export function MarkdownRenderer({
   text,
   scope: suppliedScope,
   tools = false,
+  printing = false,
 }: {
   text: string;
   scope?: string;
   tools?: boolean;
+  printing?: boolean;
 }) {
   const generated = useId().replace(/[^a-z0-9]/gi, '');
   const scope = suppliedScope || `md-${generated}`;
@@ -441,29 +447,31 @@ export function MarkdownRenderer({
           <Copy value={text} />
         </div>
       )}
-      {source ? (
+      {source && !printing ? (
         <pre className="source-view">{text}</pre>
       ) : (
-        <Markdown
-          remarkPlugins={[
-            remarkGfm,
-            [remarkMath, { singleDollarTextMath: false }],
-            remarkOpenAiMath,
-            [remarkStructure, { scope }],
-            remarkInlineMath,
-            ...(context ? [remarkFileLinks] : []),
-          ]}
-          skipHtml
-          remarkRehypeOptions={{ clobberPrefix: `${scope}-` }}
-          urlTransform={(url) =>
-            context && projectFilePath(url, context.root)
-              ? url
-              : defaultUrlTransform(url)
-          }
-          components={components}
-        >
-          {text}
-        </Markdown>
+        <PrintContext.Provider value={printing}>
+          <Markdown
+            remarkPlugins={[
+              remarkGfm,
+              [remarkMath, { singleDollarTextMath: false }],
+              remarkOpenAiMath,
+              [remarkStructure, { scope }],
+              remarkInlineMath,
+              ...(context ? [remarkFileLinks] : []),
+            ]}
+            skipHtml
+            remarkRehypeOptions={{ clobberPrefix: `${scope}-` }}
+            urlTransform={(url) =>
+              context && projectFilePath(url, context.root)
+                ? url
+                : defaultUrlTransform(url)
+            }
+            components={components}
+          >
+            {text}
+          </Markdown>
+        </PrintContext.Provider>
       )}
       {toc && !source && (
         <nav className="document-toc" aria-label={t('目录')}>

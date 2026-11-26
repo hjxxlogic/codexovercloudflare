@@ -1,5 +1,9 @@
 # 测试说明
 
+## Markdown 打印为 PDF
+
+`npm run test:markdown` 使用 Chromium 检查从源码视图打印格式化正文、屏幕外的公式和图表完成渲染、无效图表回退到源码，以及侧栏使用的独立预览链接自动调用打印。测试生成的 A4 文件保存在 `.local/workbench-evidence/markdown-print.pdf`。本次输出共 6 页，提取 PDF 文本核对了文档末尾与 Mermaid 的最后一个节点。
+
 ## CW 新建项目
 
 `npm run test:ui:navigation` 使用 Chromium 和模拟 Agent 验证目录逐级进入和返回、按路径跳转、选用现有目录、普通访问身份创建项目、创建子目录后进入确认页，以及最终登记并更新列表。检查了 390px 手机侧栏中的向导布局。截图保存在 `.local/ui-stability/`。

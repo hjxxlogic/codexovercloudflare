@@ -42,7 +42,12 @@ export function fileType(path: string): { kind: FileKind; mime: string } {
     return { kind: 'text', mime: 'text/plain' };
   return { kind: 'download', mime: 'application/octet-stream' };
 }
-export function filePreviewUrl(host: string, project: string, path: string) {
+export function filePreviewUrl(
+  host: string,
+  project: string,
+  path: string,
+  print = false,
+) {
   const url = new URL(
     typeof location === 'undefined' ? '/' : location.pathname,
     typeof location === 'undefined'
@@ -51,6 +56,7 @@ export function filePreviewUrl(host: string, project: string, path: string) {
   );
   url.hash = new URLSearchParams({
     preview: 'file',
+    ...(print ? { print: '1' } : {}),
     host,
     project,
     path,

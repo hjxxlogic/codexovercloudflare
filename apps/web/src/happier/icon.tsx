@@ -17,6 +17,7 @@ const paths = {
 
   plus: 'M12 5v14M5 12h14',
   copy: 'M9 9h12v12H9V9ZM5 15H3V3h12v2',
+  print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6z',
   download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
   wrap: 'M3 6h18M3 12h13a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M3 18h3',
   code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18',

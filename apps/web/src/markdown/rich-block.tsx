@@ -28,13 +28,13 @@ export default function RichBlock({
   const loaded = useRef(false);
   const request = useRef(0);
   function renderDiagram() {
-    if (!loaded.current) return;
     clearTimeout(deadline.current);
     const id = ++request.current;
     deadline.current = setTimeout(
       () => setError(t('图表无法渲染，已显示源码')),
       10000,
     );
+    if (!loaded.current) return;
     frame.current?.contentWindow?.postMessage(
       { type: 'cw-diagram', source, theme, expanded, language, id },
       '*',
@@ -79,6 +79,7 @@ export default function RichBlock({
         return;
       clearTimeout(deadline.current);
       if (event.data.error) setError(t('图表无法渲染，已显示源码'));
+      else setResult('diagram-ready');
     };
     window.addEventListener('message', receive);
     return () => {
@@ -136,11 +137,17 @@ export default function RichBlock({
         <code>{source}</code>
       </span>
     );
-  if (!result) return <span role="status">{t('正在读取…')}</span>;
+  if (!result)
+    return (
+      <span data-print-pending role="status">
+        {t('正在读取…')}
+      </span>
+    );
   if (kind === 'mermaid')
     return (
       <iframe
         ref={frame}
+        data-print-pending={result === 'diagram-ready' ? undefined : true}
         title={t('Mermaid 图表')}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"

@@ -89,6 +89,15 @@ export function Preview({
             rel="noopener noreferrer"
           />
 
+          {type.kind === 'markdown' && (
+            <IconLink
+              icon="print"
+              label={t('打印为 PDF')}
+              href={filePreviewUrl(host, project, path, true)}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+          )}
           <IconButton
             icon="download"
             label={t('下载')}

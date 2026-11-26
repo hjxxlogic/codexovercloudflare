@@ -1,5 +1,5 @@
 import { IconButton } from './happier/icon-button.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MarkdownRenderer } from './markdown/renderer.tsx';
 import { api, setEmailAccount } from './api.ts';
 import { readFile, saveFile } from './download.ts';
@@ -12,6 +12,11 @@ export function FilePreview() {
   const host = params.get('host') || '',
     project = params.get('project') || '',
     path = params.get('path') || '';
+  const markdown = fileType(path).kind === 'markdown';
+  const [printing, setPrinting] = useState(
+    markdown && params.get('print') === '1',
+  );
+  const article = useRef<HTMLElement>(null);
   const [file, setFile] = useState<Blob>();
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -43,10 +48,47 @@ export function FilePreview() {
     });
     return () => controller.abort();
   }, [host, project, path, retry]);
+  useEffect(() => {
+    const content = article.current;
+    if (!printing || !file || !content) return;
+    let active = true;
+    const finish = () => setPrinting(false);
+    window.addEventListener('afterprint', finish);
+    // Lazy math and sandboxed diagrams report readiness independently.
+    const observer = new MutationObserver(checkReady);
+    function checkReady() {
+      if (content?.querySelector('[data-print-pending]')) return;
+      observer.disconnect();
+      void document.fonts.ready.then(() => {
+        if (!active) return;
+        window.print();
+      });
+    }
+    observer.observe(content, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-print-pending'],
+    });
+    checkReady();
+    return () => {
+      active = false;
+      window.removeEventListener('afterprint', finish);
+      observer.disconnect();
+    };
+  }, [file, printing]);
   return (
     <main className="file-preview-page">
       <header className="file-preview-toolbar">
         <h1>{path || t('文件预览')}</h1>
+        {markdown && (
+          <IconButton
+            icon="print"
+            label={t(printing && file ? '正在准备打印' : '打印为 PDF')}
+            disabled={!file || printing}
+            onClick={() => setPrinting(true)}
+          />
+        )}
         <IconButton
           icon="download"
           label={t('下载')}
@@ -65,13 +107,14 @@ export function FilePreview() {
         </div>
       ) : !file ? (
         <p role="status">{t('正在读取…')}</p>
-      ) : fileType(path).kind === 'markdown' ? (
+      ) : markdown ? (
         <article
+          ref={article}
           className="markdown file-preview-document"
           tabIndex={0}
           aria-label={t('文件预览')}
         >
-          <MarkdownRenderer text={text} tools />
+          <MarkdownRenderer text={text} tools printing={printing} />
         </article>
       ) : (
         <pre
