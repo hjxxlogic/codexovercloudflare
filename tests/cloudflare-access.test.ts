@@ -1395,7 +1395,8 @@ it('binds IDE launches to a personal Access identity, Agent and live CW grant', 
       ),
       env,
     );
-  expect((await launch(bob, bobCookie)).status).toBe(403);
+  expect((await launch(bob, bobCookie)).status).toBe(303);
+  expect((await launch(bob, aliceCookie)).status).toBe(403);
   expect((await launch(null, aliceCookie)).status).toBe(403);
   const open = await launch(alice, aliceCookie);
   expect(open.status).toBe(303);

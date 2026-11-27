@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- CW 工作台新增「打开 VS Code」。启用此功能的 Linux Agent 所有者可以在新窗口使用自己的系统账号打开当前项目。
+- CW 工作台新增「打开 VS Code」。启用此功能的 Linux Agent 的授权 CW 用户可以在新窗口使用 Agent 系统账号打开当前项目。
 
 - Markdown 文件的侧栏和独立预览支持通过浏览器打印为 PDF。
 

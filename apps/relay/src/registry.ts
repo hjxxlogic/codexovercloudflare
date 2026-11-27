@@ -1319,10 +1319,9 @@ export class RegistryCore {
             auth.accountId !== d.accountId ||
             !auth.email ||
             (previous && previous.generation !== auth.ideGeneration) ||
-            auth.email !== effectiveAdminEmail(host) ||
             (auth.apiKeyId && !(await tx.get('apiKey:' + auth.apiKeyId)))
           )
-            throw new AppError('FORBIDDEN', 'Agent owner login required', 403);
+            throw new AppError('FORBIDDEN', 'CW login for this Agent required', 403);
           await validateEmailAuth(tx, this.env, auth);
           if (op === 'ideSession') return { expires: previous.expires };
           if (previous) await tx.delete(key);
