@@ -26,6 +26,8 @@ def command(root, socket, pin=None):
                     continue
                 args = [str(cli), "--cli-data-dir", str(root / "cli"), "serve-web",
                         "--commit-id", commit]
+            if os.environ.get("COC_VSCODE_ACCEPT_LICENSE") == "1":
+                args.append("--accept-server-license-terms")
             candidates.append((install.stat().st_mtime_ns, commit, args))
     if not candidates:
         raise SystemExit("No web-capable Remote-SSH installation or matching CLI under " + str(root))

@@ -65,3 +65,9 @@ ingress:
 使用 `python3 scripts/provision-ide-origin.py --help` 查看按 Agent 发布的参数。`--publish` 配置 Tunnel、源站 DNS、个人 Access 应用和 Worker 自定义域名。它从 CW 引用现有的可复用个人策略。每个 Agent 使用独立的私有 `--state` 目录，同一生产 Worker 的所有 Agent 共用一份私有 `--bindings-state` 文件来保留各个源站映射。部署账号集中持有这两类文件。
 
 发布脚本等待新域名完成 TLS 握手并跳转至登录页。首次打开会加载该 VS Code 版本的前端。浏览器私有缓存可复用工作台脚本、样式和翻译七天。文件、端口预览和票据响应使用 `no-store`。终端的交互延迟受 WebSocket 到主机的往返时间影响。
+
+### 批量接入同机账号
+
+ubuntu 可使用 `python3 scripts/deploy-ide-users.py --help` 的批量入口。脚本读取每个账号现有配置中的 Agent ID 和 Relay 域名，安装由目标账号执行的工作台和 socket 服务，并为每个 Agent 建立独立命名 Tunnel。各账号继续使用自己的 `~/.vscode-server`、扩展目录和 CW 主机授权。通过 `--web-bundle` 指定已解包的微软 Linux Web 版本，可从同一份安装包为多名用户安装。
+
+管理员确认适用的 VS Code Server 许可后，可显式传入 `--accept-server-license-terms`。Agent 更新使用现有部署脚本复核空闲状态、备份及验证 Relay 连接。`--defer-until-idle` 将这一步交给该账号的持久化用户 unit `coc-ide-install-when-idle.service`，成功后会在用户目录生成验证标记。已完成云端配置的账号可通过 `--resume-local` 单独恢复本机安装。部署凭据由 ubuntu 保管。

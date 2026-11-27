@@ -27,3 +27,15 @@
 - ubuntu 到 Cloudflare 洛杉矶机房的四条 QUIC 连接采样时平滑 RTT 为 258–272 毫秒。当前版本工作台主脚本的解压大小为 25,159,435 字节。
 
 部署脚本的原始证据在本机忽略目录 `.local/deploy-agent/` 和 `.local/deploy-cloud/`。配置步骤见 [VS Code Web](VSCODE_WEB.md)。
+
+### x0 至 x9
+
+从提交 `fff7b51217b4276506bad19d41971db89c8f3e4d` 发布缓存优化，跳过 GitHub Actions。Worker 版本 `5d8c9554-1cee-48a5-a116-c8c0c0ab5e49` 的健康检查和静态文件校验通过。随后经 Wrangler 合并发布 ubuntu 和 x0–x9 共 11 个 Agent 的独立源站映射。
+
+| 验证 | 结果 |
+| --- | --- |
+| 登录及源站隔离 | x0–x9 的公网 IDE HTTPS 均跳转到现有个人 Access 登录页，直访各自源站均为 HTTP 403 |
+| 本机隔离 | x1 访问 x0 的转发 socket 和编辑器私有 socket 均被操作系统拒绝 |
+| 工作台 | x0、x1、x2、x4–x9 已安装同一份已验证 Agent，通过各自 ubuntu 入口 socket 读取到工作台 HTML。微软 Web 组件安装在各用户目录，版本为 `661626d0e72f97806550790a98fb87116c9db825` |
+| x3 | 用户要求保留活动会话，已启动持久化空闲更新任务，其 Tunnel、TLS 和 Access 均已验证 |
+| 浏览器 | ubuntu 由真实 CW 登录用户确认打开成功。其他账号的验证覆盖服务、真实编辑器 HTTP 和匿名边界，未逐一使用个人身份登录浏览器 |

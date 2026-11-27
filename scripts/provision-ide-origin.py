@@ -35,6 +35,8 @@ def main():
     for name in ['account', 'zone', 'origin', 'dns-token-file', 'state']:
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--access-token-file', type=Path)
+    ap.add_argument('--waf-origins', nargs='+', help='Use one WAF rule for this exact set of origin hostnames')
+    ap.add_argument('--stage-bindings', action='store_true', help='Accumulate private bindings for one subsequent bulk publication')
     ap.add_argument('--publish', action='store_true', help='Publish the protected origin and Agent IDE')
     for name in ['cw-domain', 'ide-domain', 'label', 'agent-id', 'socket', 'team', 'worker', 'bindings-state']:
         ap.add_argument('--' + name)
@@ -89,6 +91,15 @@ def main():
     rule = dict(ref=ref, description='CoC IDE private origin ' + args.origin,
                 action='block', enabled=True,
                 expression=f'(http.host eq "{args.origin}" and cf.worker.upstream_zone ne "{args.zone}")')
+    if args.waf_origins:
+        hosts = sorted(set(args.waf_origins))
+        if args.origin not in hosts or any(not re.fullmatch(r'[a-z0-9.-]+', h)
+                                          or not h.endswith('.' + args.zone) for h in hosts):
+            ap.error('WAF hostnames must include the origin and belong to the selected zone')
+        ref = 'coc_group_' + hosts[0].replace('.', '_').replace('-', '_')
+        names = ' '.join('"' + h + '"' for h in hosts)
+        rule.update(ref=ref, description='CoC IDE private origins ' + hosts[0],
+                    expression=f'(http.host in {{{names}}} and cf.worker.upstream_zone ne "{args.zone}")')
     current = call('GET', entry, token=zone_token, missing=True)
     if not current:
         call('POST', rules, dict(name='Zone custom rules', kind='zone',
@@ -214,8 +225,9 @@ def main():
         with tempfile.NamedTemporaryFile(dir=shared.parent, mode='w', delete=False) as tmp:
             json.dump(bindings, tmp)
         os.replace(tmp.name, shared)
-        subprocess.run(['node','node_modules/wrangler/bin/wrangler.js','secret','bulk',str(shared),
-                        '--name',args.worker], check=True)
+        if not args.stage_bindings:
+            subprocess.run(['node', 'node_modules/wrangler/bin/wrangler.js', 'secret', 'bulk', str(shared),
+                            '--name', args.worker], check=True)
     domains = account + '/workers/domains'
     current = call('GET', domains + '?hostname=' + ide_host)
     if not current:
