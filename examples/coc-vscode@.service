@@ -1,0 +1,12 @@
+[Unit]
+Description=Remote-SSH web workbench for CoC Agent %i
+PartOf=coc-agent.service
+After=coc-agent.service
+
+[Service]
+RuntimeDirectory=coc-vscode-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+PrivateTmp=true
+ExecStart=/usr/bin/python3 %h/.local/lib/coc/start-vscode-web.py
+KillMode=control-group

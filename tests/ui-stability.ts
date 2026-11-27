@@ -3772,6 +3772,20 @@ async function currentBehaviorUI() {
     await page.setViewportSize({ width: 390, height: 844 });
     const draft = '恢复与语言切换保留草稿';
     await page.getByLabel('任务内容').fill(draft);
+    const chatUrl = page.url();
+    const ideWindow = context.waitForEvent('page');
+    await page.getByRole('link', { name: '打开 VS Code', exact: true }).click();
+    const editor = await ideWindow;
+    try {
+      await expect(editor).toHaveURL(
+        origin + '/api/v1/hosts/sample/ide?folder=%2Fworkspace%2Fexample',
+      );
+      assert.equal(await editor.evaluate(() => window.opener), null);
+      await expect(page).toHaveURL(chatUrl);
+      await expect(page.getByLabel('任务内容')).toHaveValue(draft);
+    } finally {
+      await editor.close();
+    }
     await expect
       .poll(() =>
         page.evaluate(

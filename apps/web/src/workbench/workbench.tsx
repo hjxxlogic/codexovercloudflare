@@ -1,5 +1,5 @@
 import { Icon } from '../happier/icon.tsx';
-import { IconButton } from '../happier/icon-button.tsx';
+import { IconButton, IconLink } from '../happier/icon-button.tsx';
 import { createPortal } from 'react-dom';
 import { ResizeHandle } from './resize-handle.tsx';
 import {
@@ -29,6 +29,7 @@ import {
 import { FullscreenContext, usePaneFullscreen } from './fullscreen.tsx';
 import type { ControlProof } from '../../../../packages/protocol/src/index.ts';
 import type { OperationClient } from '../operations.ts';
+import { relayPath } from '../routes.ts';
 import { queryApi } from '../api.ts';
 import type { TerminalMetadata } from './terminal.tsx';
 const loadTerminal = () => import('./terminal.tsx');
@@ -129,6 +130,10 @@ export function Workbench({
 }) {
   useLanguage();
   const [preferences, setPreferences] = useState(readPreferences);
+  const ideUrl =
+    relayPath('/api/v1/hosts/' + encodeURIComponent(host) + '/ide') +
+    '?' +
+    new URLSearchParams({ folder: projectRoot });
   const theme = useThemePreference();
   const [mobilePanel, setMobilePanel] = useState<
     'files' | 'preview' | 'output'
@@ -304,6 +309,13 @@ export function Workbench({
                         });
                       }}
                     />
+                    <IconLink
+                      icon="code"
+                      label={t('打开 VS Code')}
+                      href={ideUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
                     <IconButton
                       icon="refresh"
                       label={t('刷新状态')}
@@ -380,6 +392,18 @@ export function Workbench({
                             closeMenu();
                             setMobilePanel('output');
                             update({ output: true, files: false });
+                          },
+                        },
+                        {
+                          label: t('打开 VS Code'),
+                          icon: 'code',
+                          run: () => {
+                            closeMenu();
+                            window.open(
+                              ideUrl,
+                              '_blank',
+                              'noopener,noreferrer',
+                            );
                           },
                         },
                         {

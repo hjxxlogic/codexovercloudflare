@@ -924,3 +924,7 @@ Agent、CLI、网页和 Worker 需要配套升级。保留原 relayUrl、配置�
 运维在明确跳过 CI 时，可用 `scripts/deploy-downloads.py --deployment ... --local-build-dir ... --apply` 仅发布本地 Linux 静态下载包；网页与 Worker 复用线上版本，Windows 保留旧包，下载清单明确标注本地构建与未验证 CI。详见 [发布操作](RELEASE.md)。
 
 0.6.19 修复标签初始化期间重复打开同一会话的控制权冲突：加载目录期间也保留目标会话，重复打开会聚焦原标签，无需等待加载完成。
+
+## 在新窗口打开 VS Code
+
+在会话工作台的文件浏览器、Terminal 和命令输出旁点击「打开 VS Code」。使用该 Agent 的所有者邮箱登录 CW，并在目标 Agent 设置 `"vscodeWeb": true`。编辑器以该系统账号打开当前项目，文件、终端和扩展可以与 Codex 同时使用。Web 与 Remote-SSH 共用该用户的 `~/.vscode-server` 和远端扩展，首次打开时按需启动 Web 服务。管理员可按[多用户主机的部署步骤](VSCODE_WEB.md)配置 Tunnel、域名和所有者。

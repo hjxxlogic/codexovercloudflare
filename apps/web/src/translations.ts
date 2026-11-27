@@ -172,6 +172,7 @@ export const english: Record<string, string> = {
     'Page notifications enabled; they stop when this page closes.',
   '图表无法渲染，请切回源码': 'Unable to render the diagram; return to source',
   文件浏览器: 'File explorer',
+  '打开 VS Code': 'Open VS Code',
   外观: 'Appearance',
   工作台工具栏: 'Workbench toolbar',
   搜索已加载对话: 'Search loaded conversation',

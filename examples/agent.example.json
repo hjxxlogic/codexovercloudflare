@@ -39,6 +39,7 @@
     "writeWindowRecords": 256,
     "minFreeDiskBytes": 536870912
   },
+  "vscodeWeb": false,
   "terminal": {
     "enabled": false
   }

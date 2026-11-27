@@ -32,6 +32,7 @@ type Attachment = {
   link?: string;
   peer?: string;
   bound?: boolean;
+  vscodeWeb?: boolean;
   key?: string;
   permissions?: { access: boolean; projects: boolean; configuration: boolean };
 };
@@ -456,6 +457,18 @@ export class HostRelayDO extends DurableObject<Env> {
         await this.invalidate(crypto.randomUUID());
         return json({ ok: true });
       }
+      if (u.pathname === '/ide-start') {
+        const agent = this.agent();
+        if (!agent) throw new AppError('HOST_OFFLINE', 'Agent is offline', 503);
+        if (!this.a(agent).vscodeWeb)
+          throw new AppError(
+            'IDE_DISABLED',
+            'VS Code Web is disabled on this Agent',
+            409,
+          );
+        this.send(agent, { type: 'ide-start' });
+        return json({ ok: true });
+      }
       if (u.pathname === '/status')
         return json({
           online: !!this.agent(),
@@ -709,6 +722,7 @@ export class HostRelayDO extends DurableObject<Env> {
         ws.serializeAttachment({
           ...a,
           bound: true,
+          vscodeWeb: a.kind === 'agent' && d.vscodeWeb === true,
           deadline: a.auth.expires,
           ...(target ? { target } : {}),
         });

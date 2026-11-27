@@ -3538,7 +3538,11 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
               showLabel
               icon="power"
               label={`${t('登出')} ${emailIdentity.email}`}
-              onClick={() => window.location.assign('/cdn-cgi/access/logout')}
+              onClick={() =>
+                void api('/auth/ide-logout', {})
+                  .then(() => window.location.assign('/cdn-cgi/access/logout'))
+                  .catch(report)
+              }
             />
           )}
           {mode === 'admin' && admin && (

@@ -1269,6 +1269,84 @@ export class RegistryCore {
           }),
         );
       }
+      if (op === 'ideForget') {
+        const key = 'auth:' + (await digest(d.token));
+        await s.transaction(async (tx) => {
+          const auth = await tx.get<Auth>(key);
+          if (
+            auth?.role === 'web' &&
+            auth.hostId === d.hostId &&
+            auth.accountId === d.accountId
+          )
+            await tx.put(key, { ...auth, ideGeneration: crypto.randomUUID() });
+        });
+        return json({ ok: true });
+      }
+      if (op === 'ideIssue' || op === 'ideRedeem' || op === 'ideSession') {
+        const credential = token();
+        const nextHash = await digest(credential);
+        const previousHash =
+          op === 'ideIssue'
+            ? ''
+            : await digest(z.string().max(100).parse(d.credential));
+        const result = await s.transaction(async (tx) => {
+          const key =
+            (op === 'ideRedeem' ? 'ideTicket:' : 'ideSession:') + previousHash;
+          const previous = op === 'ideIssue' ? undefined : await tx.get(key);
+          if (
+            op !== 'ideIssue' &&
+            (!previous ||
+              previous.expires <= Date.now() ||
+              previous.hostId !== d.hostId)
+          )
+            throw new AppError(
+              'FORBIDDEN',
+              'Invalid or expired IDE session',
+              403,
+            );
+          const hash = previous?.authHash ?? d.authHash;
+          const auth = await tx.get<Auth>('auth:' + hash);
+          const host = await tx.get<Host>('host:' + d.hostId);
+          if (
+            !host ||
+            host.disabled ||
+            !auth ||
+            auth.version !== 2 ||
+            auth.role !== 'web' ||
+            auth.hostId !== host.id ||
+            auth.expires <= Date.now() ||
+            !d.accountId ||
+            auth.accountId !== d.accountId ||
+            !auth.email ||
+            (previous && previous.generation !== auth.ideGeneration) ||
+            auth.email !== effectiveAdminEmail(host) ||
+            (auth.apiKeyId && !(await tx.get('apiKey:' + auth.apiKeyId)))
+          )
+            throw new AppError('FORBIDDEN', 'Agent owner login required', 403);
+          await validateEmailAuth(tx, this.env, auth);
+          if (op === 'ideSession') return { expires: previous.expires };
+          if (previous) await tx.delete(key);
+          const expires = Math.min(
+            auth.expires,
+            Date.now() + (previous ? 8 * 3600000 : 60000),
+          );
+          const nextKey = (previous ? 'ideSession:' : 'ideTicket:') + nextHash;
+          await tx.put(nextKey, {
+            hostId: host.id,
+            authHash: hash,
+            generation: auth.ideGeneration,
+            expires,
+          });
+          // The entry and its expiry index must commit together.
+          await tx.put(`due:${String(expires).padStart(16, '0')}:${nextKey}`, {
+            key: nextKey,
+            at: expires,
+          });
+          return { credential, expires };
+        });
+        if (op !== 'ideSession') await nextExpiry(s);
+        return json(result);
+      }
       if (op === 'setInstanceName') {
         const name = z
           .string()

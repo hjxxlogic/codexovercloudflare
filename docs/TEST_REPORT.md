@@ -346,3 +346,7 @@ TypeScript、变更文件 ESLint、网页生产构建和 Worker dry-run 通过�
 将 GitHub `5f08ebe` 的慢网络握手与 Zod CSP 修复合入邮箱自助授权分支；保留双方更新日志、开发与用户说明及独立测试记录。网页入口首先导入 `zod-config.ts`，随后导入邮箱自助授权组件，确保 schema 创建之前启用无 JIT 配置；保留通道 / 控制握手 30 秒与业务请求总等待 45 秒。
 
 合并工作区的 TypeScript、完整 lint、网页生产构建、37 个 Vitest 文件 / 418 项测试及 `git diff --check` 全部通过。真实 Chromium 的 `test:markdown` 验证加密端点读取、桌面 / 手机交互和无 eval CSP 违规；`tests/browser-access.ts` 验证邮箱恢复、管理员开关、首次配置引导、配对完成、双语登出和访客前缀。原始日志保存在忽略目录 `.local/github-merge-20261110/`。本轮未模拟额外慢网络或修改线上部署，线上版本仍以部署记录为准。
+
+## VS Code Web 本地验证
+
+16 项 CTest 和 493 项 Vitest 通过。新增回归覆盖所有者与其他已配对用户、共享 Access 身份、跨 Agent 与票据重放、CW 登出后的 HTTP 拒绝，以及已建立 WebSocket 的双向转发与撤权关闭。Chromium 工作台回归覆盖点击「打开 VS Code」、新窗口的主机和项目路径，以及原对话草稿保留。另用 ubuntu 已安装的 Remote-SSH CLI（提交 661626d0e72f97806550790a98fb87116c9db825）和微软同提交 Web 组件，通过临时 Unix socket 打开真实工作台、编辑文件并核对保存后的磁盘内容。两项验证分别覆盖 CW 入口和编辑器，真实 Tunnel 与跨系统账号访问仍需在部署环境验收，步骤见 [VS Code Web](VSCODE_WEB.md)。

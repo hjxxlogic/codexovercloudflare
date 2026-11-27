@@ -6,6 +6,7 @@ import {
   bindBrowser,
   adminEmailMatches,
 } from './access.ts';
+import { launchIde, serveIde } from './ide.ts';
 import { version } from '../../../package.json';
 import {
   AppError,
@@ -123,6 +124,8 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     try {
       const u = new URL(req.url);
+      if (env.IDE_DOMAIN && u.hostname.endsWith('.' + env.IDE_DOMAIN))
+        return await serveIde(req, env);
       const guest = guestPath(u.pathname);
       if (u.pathname === '/guest') {
         u.pathname = '/guest/';
@@ -179,6 +182,11 @@ export default {
         });
       }
       originCheck(req);
+      const ide = p.match(/^\/api\/v1\/hosts\/([\w-]+)\/ide$/);
+      if (ide && req.method === 'GET') {
+        const auth = await authenticate(req, env, ide[1]);
+        return await launchIde(req, env, auth, ide[1]);
+      }
       if (
         p.startsWith('/ws/') &&
         (req.method !== 'GET' ||
@@ -468,8 +476,29 @@ export default {
           'Set-Cookie': cookieHeader(req, 'coc_admin', '', 0),
         });
       }
+      if (p === '/api/v1/auth/ide-logout' && req.method === 'POST') {
+        const identity = requireAccessUser(req);
+        if (env.IDE_DOMAIN) {
+          for (const [name, token] of cookies(req)) {
+            if (/^coc_web_[\w-]+$/.test(name))
+              await registryCall(env, 'ideForget', {
+                token,
+                hostId: name.slice(8),
+                accountId: identity.accountId,
+              });
+          }
+        }
+        return json({ ok: true });
+      }
       if (p === '/api/v1/auth/forget' && req.method === 'POST') {
         const hostId = idSchema.parse((await body(req)).hostId);
+        const token = cookies(req).get('coc_web_' + hostId);
+        if (env.IDE_DOMAIN && token && accessUser(req))
+          await registryCall(env, 'ideForget', {
+            token,
+            hostId,
+            accountId: accessUser(req)!.accountId,
+          });
         return json({ ok: true }, 200, {
           'Set-Cookie': cookieHeader(req, 'coc_web_' + hostId, '', 0),
         });

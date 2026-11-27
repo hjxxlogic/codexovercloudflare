@@ -9,6 +9,9 @@ export interface Env {
   ACCESS_ENABLED?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
+  IDE_DOMAIN?: string;
+  IDE_ACCESS_AUD?: string;
+  IDE_ORIGINS?: string;
   ADMIN_EMAIL?: string;
   ACCESS_PUBLIC_HEALTH?: string;
   REGISTRY: DurableObjectNamespace;
@@ -29,6 +32,7 @@ export type Auth = {
   accountId?: string;
   email?: string;
   grantId?: string;
+  ideGeneration?: string;
   ownerSource?: 'email' | 'secret';
   adminEmailVersion?: string;
   manager?: {

@@ -1357,3 +1357,115 @@ describe('administrator-enabled email self-service', () => {
     });
   });
 });
+
+it('binds IDE launches to a personal Access identity, Agent and live CW grant', async () => {
+  const a = await host(),
+    b = await host();
+  const alice = 'alice@test.com',
+    bob = 'bob@test.com';
+  const route = {
+    hostname: 'origin.example.org',
+    clientId: 'test-id',
+    clientSecret: 'test-secret',
+  };
+  Object.assign(env, {
+    IDE_DOMAIN: 'ide.test',
+    IDE_ACCESS_AUD: 'ide-aud',
+    IDE_ORIGINS: JSON.stringify({
+      [a.hostId]: route,
+      [b.hostId]: { ...route, hostname: 'origin-b.example.org' },
+    }),
+  });
+  await op('setAdminEmail', { id: a.hostId, email: alice });
+  await op('setAdminEmail', { id: b.hostId, email: bob });
+  const aliceCookie = (await pair(alice, a.hostId)).cookie;
+  const bobCookie = (await pair(bob, a.hostId)).cookie;
+  const launch = async (email: string | null, cookie: string) =>
+    worker.fetch(
+      new Request(
+        'https://relay.test/api/v1/hosts/' +
+          a.hostId +
+          '/ide?folder=%2Fhome%2Fx0',
+        {
+          headers: {
+            Cookie: cookie,
+            'Cf-Access-Jwt-Assertion': await jwt(email),
+          },
+        },
+      ),
+      env,
+    );
+  expect((await launch(bob, bobCookie)).status).toBe(403);
+  expect((await launch(null, aliceCookie)).status).toBe(403);
+  const open = await launch(alice, aliceCookie);
+  expect(open.status).toBe(303);
+  const url = open.headers.get('location')!;
+  const access = async (email: string | null, url: string, cookie = '') =>
+    worker.fetch(
+      new Request(url, {
+        headers: {
+          'Cf-Access-Jwt-Assertion': await jwt(email, { aud: ['ide-aud'] }),
+          Cookie: cookie,
+        },
+      }),
+      env,
+    );
+  expect((await access(bob, url)).status).toBe(403);
+  expect((await access(alice, url.replace(a.hostId, b.hostId))).status).toBe(
+    403,
+  );
+  const originFetch = vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.hostname).toBe(route.hostname);
+    const headers = new Headers(init.headers);
+    expect(headers.has('cf-access-jwt-assertion')).toBe(false);
+    expect(headers.get('cookie') || '').not.toContain('coc_ide');
+    return url.search === ''
+      ? new Response('<html></html>', {
+          headers: { 'Content-Type': 'text/html' },
+        })
+      : new Response('editor');
+  });
+  vi.stubGlobal('fetch', originFetch);
+  const session = await access(alice, url);
+  expect(session.status).toBe(303);
+  const location = session.headers.get('location')!;
+  expect(new URL(location).searchParams.get('folder')).toBe('/home/x0');
+  const cookie = session.headers.get('set-cookie')!.split(';')[0];
+  expect((await access(alice, url)).status).toBe(403);
+  expect((await access(bob, location, cookie)).status).toBe(403);
+  expect(await (await access(alice, location, cookie)).text()).toBe('editor');
+  await request('/api/v1/auth/ide-logout', alice, {}, aliceCookie);
+  expect((await access(alice, location, cookie)).status).toBe(403);
+  expect(originFetch).toHaveBeenCalledTimes(2);
+});
+
+it('closes both ends of an active IDE socket when the CW grant expires', async () => {
+  const { bridgeIdeSockets } = await import('../apps/relay/src/ide.ts');
+  class Peer extends EventTarget {
+    accept = vi.fn();
+    send = vi.fn();
+    close = vi.fn();
+  }
+  const browser = new Peer(),
+    editor = new Peer();
+  vi.useFakeTimers();
+  try {
+    bridgeIdeSockets(
+      browser as unknown as WebSocket,
+      editor as unknown as WebSocket,
+      async () => {
+        throw new Error('revoked');
+      },
+    );
+    const bytes = new Uint8Array([1, 2]).buffer;
+    browser.dispatchEvent(new MessageEvent('message', { data: bytes }));
+    editor.dispatchEvent(new MessageEvent('message', { data: 'reply' }));
+    expect(editor.send).toHaveBeenCalledWith(bytes);
+    expect(browser.send).toHaveBeenCalledWith('reply');
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(browser.close).toHaveBeenCalledOnce();
+    expect(editor.close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

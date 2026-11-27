@@ -98,6 +98,7 @@ class Agent {
   asio::signal_set signals_;
   std::atomic<bool> stopped_{false};
   std::atomic<bool> exit_requested_{false};
+  bool ide_start_pending_ = false;
   bool listing_threads_ = false, negotiated_ = false, managing_thread_ = false;
   std::set<std::string> archive_loading_;
   size_t history_readers_ = 0;
@@ -615,6 +616,33 @@ public:
     }
   }
   void receive(const Json &d, bool endpoint = false) {
+#ifdef __linux__
+    if (!endpoint && d.value("type", "") == "ide-start") {
+      if (config_.value("vscodeWeb", false) && !ide_start_pending_) {
+        ide_start_pending_ = true;
+        const auto unit = "coc-vscode@" + config_.at("hostId").get<std::string>() + ".service";
+        asio::post(file_pool_, [this, unit] {
+          std::vector<std::string> args = {"systemctl",         "--user", "--no-block",
+                                           "--no-ask-password", "start",  unit};
+          std::vector<char *> argv;
+          for (auto &arg : args)
+            argv.push_back(arg.data());
+          argv.push_back(nullptr);
+          pid_t pid;
+          int status = -1;
+          if (posix_spawn(&pid, "/usr/bin/systemctl", nullptr, nullptr, argv.data(), environ) ==
+              0) {
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+            }
+          }
+          if (status != 0)
+            std::cerr << "Unable to start VS Code Web user service\n";
+          asio::post(io_, [this] { ide_start_pending_ = false; });
+        });
+      }
+      return;
+    }
+#endif
     flush_events();
     if (!endpoint) {
 #ifndef COC_COMPONENT_TEST
@@ -664,6 +692,10 @@ public:
     }
     if (type == "channel-welcome") {
       Json registration = {{"type", "channel-register"}};
+#ifdef __linux__
+      if (config_.value("vscodeWeb", false))
+        registration["vscodeWeb"] = true;
+#endif
       const auto latest = read_json(config_file_);
       for (const auto *field : {"wakeUrl", "adminEmail", "accessEmails", "displayName"})
         if (latest.contains(field))
