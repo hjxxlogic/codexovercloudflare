@@ -6,6 +6,9 @@ from pathlib import Path
 
 
 def command(root, socket, pin=None):
+    instance = re.fullmatch(r"coc-vscode-([a-zA-Z0-9_-]{1,100})", socket.parent.name)
+    if not instance:
+        raise SystemExit("Expected an Agent-specific VS Code runtime directory")
     candidates = []
     for directory, prefix in ((root / "cli/servers", "Stable-"), (root / "bin", "")):
         for install in directory.glob(prefix + "*"):
@@ -33,7 +36,7 @@ def command(root, socket, pin=None):
         raise SystemExit("No web-capable Remote-SSH installation or matching CLI under " + str(root))
     _, _, args = max(candidates)
     return args + ["--server-data-dir", str(root), "--socket-path", str(socket),
-                   "--without-connection-token"]
+                   "--server-base-path", "/ide/" + instance[1], "--without-connection-token"]
 
 
 def main():

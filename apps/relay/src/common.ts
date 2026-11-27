@@ -9,9 +9,8 @@ export interface Env {
   ACCESS_ENABLED?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
+  IDE_RELAY?: DurableObjectNamespace;
   IDE_DOMAIN?: string;
-  IDE_ACCESS_AUD?: string;
-  IDE_ORIGINS?: string;
   ADMIN_EMAIL?: string;
   ACCESS_PUBLIC_HEALTH?: string;
   REGISTRY: DurableObjectNamespace;
@@ -167,4 +166,10 @@ export async function hostStatus(env: Env, id: string): Promise<any> {
     confirmed: result.confirmed ?? false,
     ...(result.reachability ? { reachability: result.reachability } : {}),
   };
+}
+
+export function ideStub(env: Env, host: string) {
+  if (!env.IDE_RELAY)
+    throw new AppError('IDE_DISABLED', 'IDE relay binding missing', 503);
+  return env.IDE_RELAY.get(env.IDE_RELAY.idFromName(host));
 }

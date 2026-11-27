@@ -60,6 +60,7 @@ jobs:
         run: python3 scripts/ci-command.py python3 tests/legacy-upgrade.py --legacy-source .local/legacy-source --agent build/coc-agent
       - name: Native and unit regressions including DO persistence and CW recovery
         run: npm test
+      - run: python3 scripts/ci-command.py npm run test:ide-relay
       - run: python3 scripts/ci-command.py npm run test:tls
       - run: python3 scripts/ci-command.py npm run test:billing
       - run: python3 scripts/ci-command.py npm run test:projects

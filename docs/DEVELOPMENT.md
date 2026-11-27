@@ -144,3 +144,5 @@ C++ 和 TypeScript 均使用两空格缩进。C++ 使用 snake_case 函数、Pas
 `wrangler.jsonc` 声明 `SETTINGS` KV 绑定，不硬编码 namespace ID；Wrangler 部署按 Worker 创建或复用绑定，本地开发使用本地 KV。`scripts/deploy-cloud.py --target r2` 保持 r2 Worker 独立，并拒绝绑定固定生产 SETTINGS namespace 的配置。KV 仅保存开关；DO 授权与 Agent SQLite 不变。部署不会自动开启功能；需先配置测试域的 Access 邮箱入口与原生 Service Auth，再由已登录的平台管理员在网页开启。入口允许哪些邮箱由 Access 策略决定。
 
 测试入口：`vitest run tests/cloudflare-access.test.ts tests/device-auth.test.ts` 覆盖真实签名身份、管理员开关、持久化、配对、跨邮箱拒绝、撤销与批准邮箱；`tsx tests/browser-access.ts` 覆盖管理设置、首次配置引导与配对完成后的刷新，截图保存在忽略的 `.local/browser-access/`。`python3 tests/cloud-deploy.py` 检查 r2 不共享生产 KV。
+
+在 Linux 构建原生程序后运行 `npm run test:ide-relay`，使用本地 workerd、真实 Agent 和临时 Unix socket 验证 IDE 数据通道。

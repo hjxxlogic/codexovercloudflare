@@ -8,6 +8,7 @@
 #include "coc/endpoint.hpp"
 #include "coc/external.hpp"
 #include "coc/files.hpp"
+#include "coc/ide.hpp"
 #include "coc/login.hpp"
 #include "coc/projects.hpp"
 #include "coc/proxy.hpp"
@@ -98,6 +99,7 @@ class Agent {
   asio::signal_set signals_;
   std::atomic<bool> stopped_{false};
   std::atomic<bool> exit_requested_{false};
+  std::shared_ptr<IdeConnection> ide_;
   bool ide_start_pending_ = false;
   bool listing_threads_ = false, negotiated_ = false, managing_thread_ = false;
   std::set<std::string> archive_loading_;
@@ -195,6 +197,9 @@ public:
     });
   }
   void disconnected(unsigned code) {
+    if (ide_)
+      ide_->close();
+    ide_.reset();
     if (endpoint_)
       endpoint_->disconnected();
     terminals_.clear();
@@ -618,6 +623,16 @@ public:
   void receive(const Json &d, bool endpoint = false) {
 #ifdef __linux__
     if (!endpoint && d.value("type", "") == "ide-start") {
+      if (config_.value("vscodeWeb", false) && d.contains("ticket")) {
+        const auto host = config_.at("hostId").get<std::string>();
+        const char *runtime = std::getenv("XDG_RUNTIME_DIR");
+        if (!valid_id(host) || !runtime || runtime[0] != '/')
+          return;
+        if (ide_)
+          ide_->close();
+        ide_ = connect_ide(io_, relay_url(config_["relayUrl"]), host, d.at("ticket"),
+                           std::string(runtime) + "/coc-vscode-" + host + "/editor.sock");
+      }
       if (config_.value("vscodeWeb", false) && !ide_start_pending_) {
         ide_start_pending_ = true;
         const auto unit = "coc-vscode@" + config_.at("hostId").get<std::string>() + ".service";
@@ -694,7 +709,7 @@ public:
       Json registration = {{"type", "channel-register"}};
 #ifdef __linux__
       if (config_.value("vscodeWeb", false))
-        registration["vscodeWeb"] = true;
+        registration.update(Json{{"vscodeWeb", true}, {"ideRelay", true}});
 #endif
       const auto latest = read_json(config_file_);
       for (const auto *field : {"wakeUrl", "adminEmail", "accessEmails", "displayName"})
@@ -3370,6 +3385,9 @@ public:
                 << '\n';
     }
     stopped_ = true;
+    if (ide_)
+      ide_->close();
+    ide_.reset();
     terminals_.clear();
     project_control_.reset();
     event_timer_.cancel();

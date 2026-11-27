@@ -24,6 +24,7 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "IDE_RELAY", "class_name": "IdeRelayDO" },
       {
         "name": "REGISTRY",
         "class_name": "RegistryDO",
@@ -43,6 +44,7 @@
       "tag": "v1",
       "new_sqlite_classes": ["RegistryDO", "HostRelayDO"],
     },
+    { "tag": "v2-ide-relay", "new_sqlite_classes": ["IdeRelayDO"] },
   ],
   "observability": {
     "enabled": true,

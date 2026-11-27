@@ -1358,105 +1358,122 @@ describe('administrator-enabled email self-service', () => {
   });
 });
 
-it('binds IDE launches to a personal Access identity, Agent and live CW grant', async () => {
+it('isolates two personal CW sessions on path-routed IDE HTTP and WebSocket requests', async () => {
   const a = await host(),
     b = await host();
+  expect(a.hostId).not.toBe(b.hostId);
   const alice = 'alice@test.com',
     bob = 'bob@test.com';
-  const route = {
-    hostname: 'origin.example.org',
-    clientId: 'test-id',
-    clientSecret: 'test-secret',
-  };
-  Object.assign(env, {
-    IDE_DOMAIN: 'ide.test',
-    IDE_ACCESS_AUD: 'ide-aud',
-    IDE_ORIGINS: JSON.stringify({
-      [a.hostId]: route,
-      [b.hostId]: { ...route, hostname: 'origin-b.example.org' },
-    }),
+  const proxied = vi.fn((host: string, url: URL, headers: Headers) => {
+    expect(url.host).toBe('relay.test');
+    expect(url.pathname.startsWith('/ide/' + host + '/')).toBe(true);
+    expect(headers.get('cookie') || '').not.toMatch(/coc_|CF_Authorization/i);
+    expect(headers.has('cf-access-jwt-assertion')).toBe(false);
+    return new Response(host, {
+      headers: {
+        'Content-Type': url.pathname.endsWith('.js')
+          ? 'text/javascript'
+          : 'text/html',
+        ...(!url.pathname.endsWith('.js')
+          ? { 'Set-Cookie': 'editor=test; Path=/; Domain=relay.test' }
+          : {}),
+      },
+    });
   });
-  await op('setAdminEmail', { id: a.hostId, email: alice });
-  await op('setAdminEmail', { id: b.hostId, email: bob });
-  const aliceCookie = (await pair(alice, a.hostId)).cookie;
-  const bobCookie = (await pair(bob, a.hostId)).cookie;
-  const launch = async (email: string | null, cookie: string) =>
-    worker.fetch(
-      new Request(
-        'https://relay.test/api/v1/hosts/' +
-          a.hostId +
-          '/ide?folder=%2Fhome%2Fx0',
-        {
-          headers: {
-            Cookie: cookie,
-            'Cf-Access-Jwt-Assertion': await jwt(email),
-          },
+  Object.assign(env, {
+    IDE_RELAY: {
+      idFromName: (id: string) => id,
+      get: (id: string) => ({
+        fetch: (url: URL, init: RequestInit) => {
+          const headers = new Headers(init.headers);
+          return headers.get('x-coc-ide-operation') === 'proxy'
+            ? proxied(id, url, headers)
+            : Response.json({ ok: true });
         },
-      ),
-      env,
-    );
-  expect((await launch(bob, bobCookie)).status).toBe(303);
-  expect((await launch(bob, aliceCookie)).status).toBe(403);
-  expect((await launch(null, aliceCookie)).status).toBe(403);
-  const open = await launch(alice, aliceCookie);
-  expect(open.status).toBe(303);
-  const url = open.headers.get('location')!;
-  const access = async (email: string | null, url: string, cookie = '') =>
+      }),
+    },
+  });
+  const call = async (
+    email: string | null,
+    url: string,
+    cookie = '',
+    upgrade = false,
+  ) =>
     worker.fetch(
       new Request(url, {
         headers: {
-          'Cf-Access-Jwt-Assertion': await jwt(email, { aud: ['ide-aud'] }),
           Cookie: cookie,
+          'Cf-Access-Jwt-Assertion': await jwt(email),
+          ...(upgrade ? { Upgrade: 'websocket' } : {}),
         },
       }),
       env,
     );
-  expect((await access(bob, url)).status).toBe(403);
-  expect((await access(alice, url.replace(a.hostId, b.hostId))).status).toBe(
-    403,
-  );
-  const originFetch = vi.fn(async (url: URL, init: RequestInit) => {
-    expect(url.hostname).toBe(route.hostname);
-    const headers = new Headers(init.headers);
-    expect(headers.has('cf-access-jwt-assertion')).toBe(false);
-    expect(headers.get('cookie') || '').not.toContain('coc_ide');
-    if (url.pathname.endsWith('.js'))
-      return new Response('editor code', {
-        headers: { 'Content-Type': 'text/javascript' },
-      });
-    return url.search === ''
-      ? new Response('<html></html>', {
-          headers: { 'Content-Type': 'text/html' },
-        })
-      : new Response('editor');
-  });
-  vi.stubGlobal('fetch', originFetch);
-  const session = await access(alice, url);
-  expect(session.status).toBe(303);
-  const location = session.headers.get('location')!;
-  expect(new URL(location).searchParams.get('folder')).toBe('/home/x0');
-  const cookie = session.headers.get('set-cookie')!.split(';')[0];
-  expect((await access(alice, url)).status).toBe(403);
-  expect((await access(bob, location, cookie)).status).toBe(403);
-  expect(await (await access(alice, location, cookie)).text()).toBe('editor');
-  const staticUrl = new URL(
-    '/stable-' +
+  const [grantA, grantB] = await Promise.all([
+    pair(alice, a.hostId),
+    pair(bob, b.hostId),
+  ]);
+  const launch = (id: string) =>
+    'https://relay.test/api/v1/hosts/' + id + '/ide?folder=%2Fwork';
+  expect((await call(bob, launch(a.hostId), grantB.cookie)).status).toBe(401);
+  expect((await call(bob, launch(a.hostId), grantA.cookie)).status).toBe(403);
+  expect((await call(null, launch(a.hostId), grantA.cookie)).status).toBe(403);
+  const root = (id: string) => 'https://relay.test/ide/' + id + '/';
+  async function open(id: string, email: string, cw: string, other: string) {
+    const launched = await call(email, launch(id), cw);
+    expect(launched.status).toBe(303);
+    const link = launched.headers.get('location')!;
+    expect(link.startsWith(root(id) + '_coc/open?')).toBe(true);
+    expect((await call(other, link)).status).toBe(403);
+    expect(
+      (
+        await call(
+          email,
+          link.replace(id, id === a.hostId ? b.hostId : a.hostId),
+        )
+      ).status,
+    ).toBe(403);
+    const redeemed = await call(email, link, cw);
+    expect(redeemed.status).toBe(303);
+    expect(redeemed.headers.get('location')).toBe(root(id) + '?folder=%2Fwork');
+    expect((await call(email, link, cw)).status).toBe(403);
+    const cookie = redeemed.headers.get('set-cookie')!;
+    expect(cookie).toContain('Path=/ide/' + id + '/; HttpOnly; Secure;');
+    return cw + '; ' + cookie.split(';')[0];
+  }
+  const cookieA = await open(a.hostId, alice, grantA.cookie, bob);
+  const cookieB = await open(b.hostId, bob, grantB.cookie, alice);
+  for (const [id, email, cookie] of [
+    [a.hostId, alice, cookieA],
+    [b.hostId, bob, cookieB],
+  ]) {
+    const page = await call(email, root(id), cookie);
+    expect(await page.text()).toBe(id);
+    expect(page.headers.get('Set-Cookie')).toBe(
+      'editor=test; Path=/ide/' + id + '/',
+    );
+    const js =
+      root(id) +
+      'stable-' +
       'a'.repeat(40) +
-      '/static/out/vs/code/browser/workbench/workbench.js',
-    location,
-  ).href;
-  expect(
-    (await access(alice, staticUrl, cookie)).headers.get('Cache-Control'),
-  ).toContain('immutable');
-  expect(
-    (await access(alice, staticUrl + '?folder=private', cookie)).headers.get(
-      'Cache-Control',
-    ),
-  ).toContain('no-store');
-  expect((await access(bob, staticUrl, cookie)).status).toBe(403);
-  await request('/api/v1/auth/ide-logout', alice, {}, aliceCookie);
-  expect((await access(alice, location, cookie)).status).toBe(403);
-  expect(originFetch).toHaveBeenCalledTimes(4);
+      '/static/out/vs/code/browser/workbench/workbench.js';
+    expect(
+      (await call(email, js, cookie)).headers.get('Cache-Control'),
+    ).toContain('immutable');
+    expect(
+      (await call(email, js + '?private', cookie)).headers.get('Cache-Control'),
+    ).toContain('no-store');
+  }
+  proxied.mockClear();
+  for (const ws of [false, true]) {
+    expect((await call(bob, root(a.hostId), cookieB, ws)).status).toBe(403);
+    expect((await call(alice, root(b.hostId), cookieA, ws)).status).toBe(403);
+    expect((await call(bob, root(a.hostId), cookieA, ws)).status).toBe(403);
+  }
+  expect(proxied).not.toHaveBeenCalled();
+  await request('/api/v1/auth/ide-logout', alice, {}, grantA.cookie);
+  expect((await call(alice, root(a.hostId), cookieA)).status).toBe(403);
+  expect((await call(bob, root(b.hostId), cookieB)).status).toBe(200);
 });
 
 it('closes both ends of an active IDE socket when the CW grant expires', async () => {

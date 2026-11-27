@@ -18,6 +18,7 @@ import {
   failure,
   hostStub,
   hostStatus,
+  ideStub,
   json,
   registryCall,
   registry,
@@ -25,6 +26,7 @@ import {
   type Env,
 } from './common.ts';
 export { RegistryDO } from './registry.ts';
+export { IdeRelayDO } from './ide-relay.ts';
 export { HostRelayDO } from './host.ts';
 
 const bearer = (r: Request) =>
@@ -125,7 +127,7 @@ export default {
     try {
       const u = new URL(req.url);
       if (env.IDE_DOMAIN && u.hostname.endsWith('.' + env.IDE_DOMAIN))
-        return await serveIde(req, env);
+        return new Response('Open VS Code from CW', { status: 410 });
       const guest = guestPath(u.pathname);
       if (u.pathname === '/guest') {
         u.pathname = '/guest/';
@@ -141,6 +143,15 @@ export default {
         p.startsWith('/downloads') ||
         (env.ACCESS_PUBLIC_HEALTH === 'true' && p === '/api/v1/healthz');
       if (!publicAccessPath) await verifyAccess(req, env);
+      if (!guest && p.startsWith('/ide/')) {
+        const match = p.match(/^\/ide\/([\w-]{1,100})(\/|$)/);
+        if (!match) return new Response(null, { status: 404 });
+        if (!match[2]) {
+          u.pathname += '/';
+          return Response.redirect(u.href, 308);
+        }
+        return await serveIde(req, env, match[1]);
+      }
       if (p === '/api/v1/healthz' && req.method === 'GET') {
         return json({ ok: true, version, demand: 1, protocol: 1 });
       }
@@ -197,6 +208,26 @@ export default {
           'WebSocket upgrade required',
           426,
         );
+      const ideAgent = p.match(/^\/ws\/v1\/ide\/([\w-]+)$/);
+      if (!guest && ideAgent) {
+        const credential = bearer(req);
+        if (!credential)
+          throw new AppError(
+            'UNAUTHORIZED',
+            'IDE connection ticket required',
+            401,
+          );
+        return await ideStub(env, idSchema.parse(ideAgent[1])).fetch(
+          'https://internal/attach',
+          {
+            headers: {
+              Upgrade: 'websocket',
+              Authorization: 'Bearer ' + credential,
+              'x-coc-ide-operation': 'attach',
+            },
+          },
+        );
+      }
       const channel = p.match(/^\/ws\/v1\/channel\/([\w-]+)$/);
       if (channel) {
         const hostId = idSchema.parse(channel[1]);
@@ -478,22 +509,20 @@ export default {
       }
       if (p === '/api/v1/auth/ide-logout' && req.method === 'POST') {
         const identity = requireAccessUser(req);
-        if (env.IDE_DOMAIN) {
-          for (const [name, token] of cookies(req)) {
-            if (/^coc_web_[\w-]+$/.test(name))
-              await registryCall(env, 'ideForget', {
-                token,
-                hostId: name.slice(8),
-                accountId: identity.accountId,
-              });
-          }
+        for (const [name, token] of cookies(req)) {
+          if (/^coc_web_[\w-]+$/.test(name))
+            await registryCall(env, 'ideForget', {
+              token,
+              hostId: name.slice(8),
+              accountId: identity.accountId,
+            });
         }
         return json({ ok: true });
       }
       if (p === '/api/v1/auth/forget' && req.method === 'POST') {
         const hostId = idSchema.parse((await body(req)).hostId);
         const token = cookies(req).get('coc_web_' + hostId);
-        if (env.IDE_DOMAIN && token && accessUser(req))
+        if (token && accessUser(req))
           await registryCall(env, 'ideForget', {
             token,
             hostId,

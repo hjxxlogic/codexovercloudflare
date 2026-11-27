@@ -169,6 +169,7 @@ class CloudArtifactTests(unittest.TestCase):
         config = {'durable_objects': {'bindings': [
             {'name': 'REGISTRY', 'class_name': 'RegistryDO'},
             {'name': 'HOSTS', 'class_name': 'HostRelayDO'},
+            {'name': 'IDE_RELAY', 'class_name': 'IdeRelayDO'},
         ]}}
         cloud.validate_storage_config(config)
         for extra in ({'vars': {'STATE_BACKEND': 'do'}},

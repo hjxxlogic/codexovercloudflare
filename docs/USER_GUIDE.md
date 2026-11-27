@@ -927,7 +927,7 @@ Agent、CLI、网页和 Worker 需要配套升级。保留原 relayUrl、配置�
 
 ## 在新窗口打开 VS Code
 
-在会话工作台的文件浏览器、Terminal 和命令输出旁点击「打开 VS Code」。使用已获该 Agent 访问权的个人邮箱登录 CW，并在目标 Agent 设置 `"vscodeWeb": true`。编辑器以该系统账号打开当前项目，文件、终端和扩展可以与 Codex 同时使用。Web 与 Remote-SSH 共用该用户的 `~/.vscode-server` 和远端扩展，首次打开时按需启动 Web 服务。管理员可按[多用户主机的部署步骤](VSCODE_WEB.md)配置 Tunnel 和域名。
+在会话工作台的文件浏览器、Terminal 和命令输出旁点击「打开 VS Code」。使用已获该 Agent 访问权的个人邮箱登录 CW，并在目标 Agent 设置 `"vscodeWeb": true`。编辑器以该系统账号打开当前项目，文件、终端和扩展可以与 Codex 同时使用。Web 与 Remote-SSH 共用该用户的 `~/.vscode-server` 和远端扩展，首次打开时按需启动 Web 服务。浏览器使用当前 CW 主机名下的 `/ide/<Agent ID>/`，每次访问均检查个人身份及主机授权。安装和迁移见[多用户主机的部署步骤](VSCODE_WEB.md)。
 
 同一浏览器在一周内可复用同一版本的工作台脚本、样式和翻译资源。首次打开及 VS Code 版本更新后会重新下载。当前微软工作台在启动超过 10 秒时会显示 “The editor failed to load”，脚本仍会继续加载。首次打开时可在原窗口等候。
 

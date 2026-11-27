@@ -1,5 +1,11 @@
 # 测试说明
 
+## VS Code Web 的 Durable Object 回程
+
+本地 Linux workerd、原生 Agent 和私有 Unix socket 通过并发 HTTP 上传下载、取消下载、WebSocket 子协议、跨帧文本与二进制消息、Agent 断线、跨主机票据拒绝及重放拒绝测试。可通过 `npm run test:ide-relay` 复现。Access 回归用两个账号和两台逻辑主机，验证各自在同域路径下取得授权、互访 HTTP 和 WebSocket 被拒、票据只可兑换一次，以及一个账号退出时另一账号仍能访问。
+
+另用本地签发的测试 Access JWT、Chromium 和真实 VS Code Web（微软提交 `661626d0e72f97806550790a98fb87116c9db825`）从 CW 同一主机名的 `/ide/<Agent ID>/` 打开临时工作区，通过浏览器修改并保存文件，在主机上核对了内容。第二个独立 Chromium 上下文以另一邮箱打开复制的启动链接和工作区链接，两次均返回 HTTP 403。公网 RTT 和线上 Access 登录需在部署后测量。
+
 ## Markdown 打印为 PDF
 
 `npm run test:markdown` 使用 Chromium 检查从源码视图打印格式化正文、屏幕外的公式和图表完成渲染、无效图表回退到源码，以及侧栏使用的独立预览链接自动调用打印。测试生成的 A4 文件保存在 `.local/workbench-evidence/markdown-print.pdf`。本次输出共 6 页，提取 PDF 文本核对了文档末尾与 Mermaid 的最后一个节点。

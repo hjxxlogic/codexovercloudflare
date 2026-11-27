@@ -200,8 +200,8 @@ def validate_storage_config(config):
     if 'STATE_BACKEND' in config.get('vars', {}) or config.get('d1_databases'):
         raise RuntimeError('Worker artifact must use Durable Objects without a storage backend selector or database binding')
     bindings = {entry['name']: entry['class_name'] for entry in config.get('durable_objects', {}).get('bindings', [])}
-    if bindings != {'REGISTRY': 'RegistryDO', 'HOSTS': 'HostRelayDO'}:
-        raise RuntimeError('Worker artifact must bind RegistryDO and HostRelayDO')
+    if bindings != {'REGISTRY': 'RegistryDO', 'HOSTS': 'HostRelayDO', 'IDE_RELAY': 'IdeRelayDO'}:
+        raise RuntimeError('Worker artifact must bind RegistryDO, HostRelayDO and IdeRelayDO')
 
 
 def publish_local_native(build_dir, identity, output, site, previous):

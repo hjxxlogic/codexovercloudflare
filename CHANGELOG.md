@@ -1,8 +1,8 @@
 # 当前版本与能力
 
-## 未发布
+## 0.6.27
 
-- CW 工作台新增「打开 VS Code」。启用此功能的 Linux Agent 的授权 CW 用户可以在新窗口使用 Agent 系统账号打开当前项目。浏览器可复用同一版本的编辑器静态资源。支持由 ubuntu 为同机多个 Linux 账号批量配置独立入口。
+- CW 工作台新增「打开 VS Code」。启用此功能的 Linux Agent 的授权 CW 用户可以在新窗口使用 Agent 系统账号打开当前项目。浏览器可复用同一版本的编辑器静态资源。所有 Agent 共用 CW 主机名，Worker 按 `/ide/<Agent ID>/` 校验用户权限并通过 Durable Object 转发，新增账号无需配置域名或 Cloudflare Tunnel。
 
 - Markdown 文件的侧栏和独立预览支持通过浏览器打印为 PDF。
 

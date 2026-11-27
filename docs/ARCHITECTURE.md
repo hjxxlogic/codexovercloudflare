@@ -116,4 +116,4 @@ Agent 接收主线程 `thread/tokenUsage/updated` 后，将 `last.totalTokens` �
 
 ## VS Code Web
 
-CW 在 Relay 申请一次性票据，Registry 在兑换与使用时核对浏览器凭据、Access 身份及目标主机权限。HostRelayDO 将启动通知发给已声明该功能的 Agent。IDE 通过单独域名访问 Worker，HTTP 和 WebSocket 经对应 Agent 的命名 Tunnel 到达系统用户的编辑器。Worker 可以看到 IDE 内容。连接、系统用户与 ubuntu 所持 Tunnel 凭据的边界见[部署设计](VSCODE_WEB.md)。
+CW 在 Relay 申请一次性票据，Registry 在兑换与使用时核对浏览器凭据、Access 身份及目标主机权限。HostRelayDO 将启动通知发给已声明该功能的 Agent。IDE 在 CW 同一主机名的 `/ide/<Agent ID>/` 下访问 Worker，复用 CW 的个人 Access 校验，每个 Agent 的 IdeRelayDO 使用一次性票据接受该 Agent 的独立出站 WebSocket。DO 按请求 ID 转发 HTTP 和 WebSocket，使用 64 KiB 数据块和读额度限制单请求缓冲。Agent 通过同一 Linux 用户的私有 socket 访问编辑器。断线会关闭活动流，写请求由调用方决定是否重试。Worker 可以看到 IDE 内容。配置与迁移见[部署设计](VSCODE_WEB.md)。

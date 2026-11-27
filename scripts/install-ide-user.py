@@ -70,7 +70,7 @@ def main():
     try:
         sock = f'/run/user/{os.getuid()}/coc-vscode-{host}/editor.sock'
         for _ in range(40):
-            result = subprocess.run(['curl','--unix-socket',sock,'--max-time','3','-fsS','http://localhost/'],
+            result = subprocess.run(['curl','--unix-socket',sock,'--max-time','3','-fsS',f'http://localhost/ide/{host}/'],
                                     capture_output=True)
             if result.returncode == 0 and b'workbench' in result.stdout:
                 print('Verified workbench HTTP as UID',os.getuid(),flush=True)

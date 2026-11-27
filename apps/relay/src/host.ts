@@ -33,6 +33,7 @@ type Attachment = {
   peer?: string;
   bound?: boolean;
   vscodeWeb?: boolean;
+  ideRelay?: boolean;
   key?: string;
   permissions?: { access: boolean; projects: boolean; configuration: boolean };
 };
@@ -466,7 +467,14 @@ export class HostRelayDO extends DurableObject<Env> {
             'VS Code Web is disabled on this Agent',
             409,
           );
-        this.send(agent, { type: 'ide-start' });
+        const ticket = req.headers.get('x-ide-ticket');
+        if (ticket && !this.a(agent).ideRelay)
+          throw new AppError(
+            'UPGRADE_REQUIRED',
+            'Upgrade the Agent for IDE relay access',
+            409,
+          );
+        this.send(agent, { type: 'ide-start', ...(ticket ? { ticket } : {}) });
         return json({ ok: true });
       }
       if (u.pathname === '/status')
@@ -722,6 +730,7 @@ export class HostRelayDO extends DurableObject<Env> {
         ws.serializeAttachment({
           ...a,
           bound: true,
+          ideRelay: a.kind === 'agent' && d.ideRelay === true,
           vscodeWeb: a.kind === 'agent' && d.vscodeWeb === true,
           deadline: a.auth.expires,
           ...(target ? { target } : {}),

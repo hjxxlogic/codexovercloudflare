@@ -1,6 +1,6 @@
 {
   "name": "codex-over-cloudflare",
-  "version": "0.6.26",
+  "version": "0.6.27",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,6 +15,7 @@
     "lint": "eslint . && prettier --check apps packages tests scripts examples config README.md docs/USER_GUIDE.md docs/DEVELOPMENT.md docs/TEST_REPORT.md package.json tsconfig.json wrangler.jsonc vitest.config.ts eslint.config.js .prettierrc.json",
     "format": "prettier --write apps packages tests scripts examples config README.md docs/USER_GUIDE.md docs/DEVELOPMENT.md docs/TEST_REPORT.md package.json tsconfig.json wrangler.jsonc vitest.config.ts eslint.config.js .prettierrc.json",
     "test": "npm run test:cpp && vitest run",
+    "test:ide-relay": "tsx tests/ide-relay.ts",
     "test:e2e": "tsx tests/e2e.ts",
     "test:opaque": "tsx tests/opaque-e2e.ts",
     "test:codex": "./build/coc-tests --codex",
