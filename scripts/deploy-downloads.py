@@ -139,6 +139,7 @@ def main():
           (' (local Linux; Actions skipped; Windows preserved)' if args.local_build_dir else ' (CI verified)'), flush=True)
     if not args.apply:
         return
+    config_path = cloud.config_with_live_ide_domains(config, config_path)
     result = subprocess.run(['node', str(ROOT / 'node_modules/wrangler/bin/wrangler.js'), 'deploy',
         '--config', str(config_path), '--no-bundle', '--keep-vars', '--message',
         ('Local Linux downloads ' + identity['commit'] if args.local_build_dir else 'CI native downloads ' + str(args.run_id)) +

@@ -294,13 +294,37 @@ def deployment_target(config, target, access_aud=None, without_access=False):
     return config
 
 
-def verify_existing_worker(config, worker):
-    """Compare live modules with a previously verified artifact; never log credentials."""
+def cloudflare_api_token():
     token = os.environ.get('CLOUDFLARE_API_TOKEN')
     if not token:
         import tomllib
         credentials = pathlib.Path.home() / '.config/.wrangler/config/default.toml'
         token = tomllib.loads(credentials.read_text())['oauth_token']
+    return token
+
+
+def config_with_live_ide_domains(config, config_path):
+    """Wrangler replaces custom domains during deploy. Preserve the Agent domains on this Worker."""
+    if config['routes'] != [{'pattern': 'r.xlogic.cc', 'custom_domain': True}]:
+        return config_path
+    endpoint = ('https://api.cloudflare.com/client/v4/accounts/' + config['account_id']
+                + '/workers/domains?service=' + config['name'] + '&environment=production')
+    req = urllib.request.Request(endpoint, headers={'Authorization': 'Bearer ' + cloudflare_api_token()})
+    with urllib.request.urlopen(req, timeout=40) as response:
+        entries = json.load(response)['result']
+    ide_routes = [{'pattern': row['hostname'], 'custom_domain': True} for row in entries
+                  if row['service'] == config['name'] and row.get('environment') == 'production'
+                  and re.fullmatch(r'[a-z0-9-]+\.ide\.xlogic\.cc', row['hostname'])]
+    if not ide_routes:
+        return config_path
+    live_path = config_path.with_name('deploy-with-ide.json')
+    live_path.write_text(json.dumps({**config, 'routes': config['routes'] + ide_routes}, indent=2) + '\n')
+    return live_path
+
+
+def verify_existing_worker(config, worker):
+    """Compare live modules with a previously verified artifact; never log credentials."""
+    token = cloudflare_api_token()
     url = ('https://api.cloudflare.com/client/v4/accounts/' + config['account_id'] +
            '/workers/scripts/' + config['name'] + '/content/v2')
     request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token,
@@ -570,6 +594,7 @@ def main():
     if not args.apply:
         print('Verified artifacts prepared: ' + str(output))
         return
+    config_path = config_with_live_ide_domains(config, config_path)
     command = ['node', str(ROOT / 'node_modules/wrangler/bin/wrangler.js'), 'deploy',
                '--config', str(config_path), '--no-bundle',
                *([] if args.replace_vars else ['--keep-vars']),

@@ -1420,6 +1420,10 @@ it('binds IDE launches to a personal Access identity, Agent and live CW grant', 
     const headers = new Headers(init.headers);
     expect(headers.has('cf-access-jwt-assertion')).toBe(false);
     expect(headers.get('cookie') || '').not.toContain('coc_ide');
+    if (url.pathname.endsWith('.js'))
+      return new Response('editor code', {
+        headers: { 'Content-Type': 'text/javascript' },
+      });
     return url.search === ''
       ? new Response('<html></html>', {
           headers: { 'Content-Type': 'text/html' },
@@ -1435,9 +1439,24 @@ it('binds IDE launches to a personal Access identity, Agent and live CW grant', 
   expect((await access(alice, url)).status).toBe(403);
   expect((await access(bob, location, cookie)).status).toBe(403);
   expect(await (await access(alice, location, cookie)).text()).toBe('editor');
+  const staticUrl = new URL(
+    '/stable-' +
+      'a'.repeat(40) +
+      '/static/out/vs/code/browser/workbench/workbench.js',
+    location,
+  ).href;
+  expect(
+    (await access(alice, staticUrl, cookie)).headers.get('Cache-Control'),
+  ).toContain('immutable');
+  expect(
+    (await access(alice, staticUrl + '?folder=private', cookie)).headers.get(
+      'Cache-Control',
+    ),
+  ).toContain('no-store');
+  expect((await access(bob, staticUrl, cookie)).status).toBe(403);
   await request('/api/v1/auth/ide-logout', alice, {}, aliceCookie);
   expect((await access(alice, location, cookie)).status).toBe(403);
-  expect(originFetch).toHaveBeenCalledTimes(2);
+  expect(originFetch).toHaveBeenCalledTimes(4);
 });
 
 it('closes both ends of an active IDE socket when the CW grant expires', async () => {

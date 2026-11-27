@@ -262,6 +262,21 @@ export async function serveIde(req: Request, env: Env) {
   const outgoing = new Headers(response.headers);
   for (const [key, value] of Object.entries(secureHeaders))
     outgoing.set(key, value);
+  // Only these versioned files ship with the editor and are identical across sessions.
+  // A project preview, remote file or extension can contain user data.
+  if (
+    req.method === 'GET' &&
+    response.status === 200 &&
+    !u.search &&
+    !response.headers.has('Set-Cookie') &&
+    /^\/stable-[0-9a-f]{40}\/static\/out\/(?:nls\.messages\.js|vs\/code\/browser\/workbench\/workbench\.(?:js|css))$/.test(
+      u.pathname,
+    ) &&
+    /^(?:text\/(?:javascript|css)|application\/javascript)(?:;|$)/i.test(
+      response.headers.get('Content-Type') || '',
+    )
+  )
+    outgoing.set('Cache-Control', 'private, max-age=604800, immutable');
   outgoing.delete('Set-Cookie');
   for (const cookie of response.headers.getSetCookie()) {
     if (/^(?:CF_Authorization|__Host-coc_ide|coc_[^=]*)=/i.test(cookie.trim()))

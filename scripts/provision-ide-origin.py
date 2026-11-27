@@ -1,12 +1,33 @@
 """Prepare an Access-protected Cloudflare Tunnel origin for one CoC Agent."""
 import argparse
 import json
+import fcntl
+import subprocess
 import os
 from pathlib import Path
 import re
 import tempfile
+import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
+
+
+def wait_for_access(hostname, team, timeout=600):
+    deadline = time.monotonic() + timeout
+    while True:
+        result = subprocess.run(['curl', '--silent', '--show-error', '--max-time', '12',
+                                 '--output', os.devnull, '--write-out', '%{http_code} %{redirect_url}',
+                                 'https://' + hostname + '/'], capture_output=True, text=True)
+        status, _, redirect = result.stdout.partition(' ')
+        location = urlsplit(redirect)
+        if (result.returncode == 0 and status in ('302', '303', '307') and location.scheme == 'https'
+                and location.hostname == team + '.cloudflareaccess.com'):
+            print('Verified public TLS and personal Access login redirect', flush=True)
+            return
+        if time.monotonic() >= deadline:
+            raise SystemExit(f'IDE HTTPS verification failed (curl {result.returncode}, HTTP {status})')
+        time.sleep(10)
 
 
 def main():
@@ -14,7 +35,17 @@ def main():
     for name in ['account', 'zone', 'origin', 'dns-token-file', 'state']:
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--access-token-file', type=Path)
+    ap.add_argument('--publish', action='store_true', help='Publish the protected origin and Agent IDE')
+    for name in ['cw-domain', 'ide-domain', 'label', 'agent-id', 'socket', 'team', 'worker', 'bindings-state']:
+        ap.add_argument('--' + name)
     args = ap.parse_args()
+    if args.publish:
+        if not all([args.cw_domain, args.ide_domain, args.label, args.agent_id, args.socket,
+                    args.team, args.worker, args.bindings_state]):
+            ap.error('Publishing requires all routing and Worker parameters')
+        if not (re.fullmatch(r'[a-z0-9-]+', args.label) and args.ide_domain.endswith('.' + args.zone)
+                and args.socket.startswith('/') and args.cw_domain.endswith('.' + args.zone)):
+            ap.error('Invalid IDE route, CW domain or socket')
     state = Path(args.state)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if state.stat().st_mode & 0o077:
@@ -104,6 +135,98 @@ def main():
         raise SystemExit('Unexpected origin Access policy')
     save('origin-app.json', {'id':app['id'], 'aud':app['aud'], 'domain':args.origin})
     print('Confirmed dedicated Access service policy', flush=True)
+
+    if not args.publish:
+        return
+
+    ide_host = args.label + '.' + args.ide_domain
+    browser_domain = '*.' + args.ide_domain
+    all_apps = call('GET', apps + '?per_page=100', token=access_token)
+    cw = next(a for a in all_apps if a.get('domain') == args.cw_domain)
+    if cw.get('type') != 'self_hosted':
+        raise SystemExit('Expected a self-hosted CW Access application')
+    cw_policies = call('GET', apps + '/' + cw['id'] + '/policies', token=access_token)
+    personal = [p for p in cw_policies if p['decision'] != 'non_identity']
+    if not any(p['decision'] == 'allow' for p in personal) or not all(
+            p.get('reusable') and p['decision'] in ['allow', 'deny'] for p in personal):
+        raise SystemExit('Expected reusable personal CW policies')
+    browser_name = 'CoC IDE ' + args.ide_domain
+    browser = next((a for a in all_apps if a.get('domain') == browser_domain), None)
+    policy_refs = [dict(id=p['id'], precedence=p['precedence']) for p in personal]
+    settings = {k:cw[k] for k in ['allowed_idps', 'auto_redirect_to_identity', 'session_duration'] if k in cw}
+    if not browser:
+        browser = call('POST', apps, dict(name=browser_name, type='self_hosted',
+                       domain=browser_domain, policies=policy_refs, **settings), access_token)
+    if browser.get('name') != browser_name or any(browser.get(k) != v for k,v in settings.items()):
+        raise SystemExit('Browser Access application configuration differs from CW')
+    installed = call('GET', apps + '/' + browser['id'] + '/policies', token=access_token)
+    if sorted((p['id'],p['decision'],p['precedence']) for p in personal) != sorted(
+            (p['id'],p['decision'],p['precedence']) for p in installed):
+        raise SystemExit('IDE personal policies differ from CW')
+    print('Confirmed personal CW policies on IDE application', flush=True)
+
+    config_path = tunnels + '/' + tunnel['id'] + '/configurations'
+    ingress = [dict(hostname=args.origin, service='unix:' + args.socket,
+                    originRequest=dict(access=dict(required=True, teamName=args.team, audTag=[app['aud']]))),
+               dict(service='http_status:404')]
+    previous = call('GET', config_path)
+    prev_config = (previous or {}).get('config') or {}
+    if prev_config.get('ingress') not in (None, [], ingress, [dict(service='http_status:404')]):
+        raise SystemExit('Tunnel already has different ingress rules')
+    call('PUT', config_path, dict(config={**prev_config, 'ingress': ingress}))
+    configured = call('GET', config_path)['config']['ingress']
+    if configured[0].get('originRequest',{}).get('access') != ingress[0]['originRequest']['access'] or any(
+            a.get('service') != b['service'] for a,b in zip(configured,ingress)) or len(configured)!=2:
+        raise SystemExit('Tunnel ingress verification failed')
+    dns_path = f'/zones/{z}/dns_records'
+    record = dict(type='CNAME', name=args.origin, content=tunnel['id']+'.cfargotunnel.com', proxied=True)
+    records = call('GET', dns_path+'?name='+args.origin, token=zone_token)
+    if not records:
+        call('POST', dns_path, record, zone_token)
+    records = call('GET', dns_path+'?name='+args.origin, token=zone_token)
+    if len(records)!=1 or any(records[0].get(k)!=v for k,v in record.items()):
+        raise SystemExit('Origin DNS record differs from the dedicated tunnel')
+    print('Confirmed protected tunnel ingress and origin DNS', flush=True)
+
+    # Workers do not return secret values. Keep the full mapping for subsequent Agents.
+    shared = Path(args.bindings_state)
+    if shared.parent.stat().st_mode & 0o077 or shared.parent.stat().st_uid != os.getuid():
+        raise SystemExit('Expected a private directory for the shared Worker bindings')
+    with open(shared.with_suffix('.lock'), 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if shared.exists() and (shared.stat().st_mode & 0o077 or shared.stat().st_uid != os.getuid()):
+            raise SystemExit('Expected private shared Worker bindings')
+        bindings = json.loads(shared.read_text()) if shared.exists() else {}
+        remote = call('GET', account+'/workers/scripts/'+args.worker+'/settings')
+        if not bindings and any(b['name'].startswith('IDE_') for b in remote['bindings']):
+            raise SystemExit('Existing IDE bindings require their original shared state')
+        if bindings and (bindings['IDE_DOMAIN'] != args.ide_domain or bindings['IDE_ACCESS_AUD'] != browser['aud']):
+            raise SystemExit('Worker bindings belong to another IDE domain or Access application')
+        origins = json.loads(bindings.get('IDE_ORIGINS', '{}'))
+        if any(key != args.agent_id and entry.get('label',key)==args.label for key,entry in origins.items()):
+            raise SystemExit('IDE label already in use')
+        route = dict(label=args.label, hostname=args.origin, clientId=service['client_id'],
+                     clientSecret=service['client_secret'])
+        if args.agent_id in origins and origins[args.agent_id] != route:
+            raise SystemExit('Agent already has a different origin')
+        origins[args.agent_id] = route
+        bindings = dict(IDE_DOMAIN=args.ide_domain, IDE_ACCESS_AUD=browser['aud'], IDE_ORIGINS=json.dumps(origins))
+        with tempfile.NamedTemporaryFile(dir=shared.parent, mode='w', delete=False) as tmp:
+            json.dump(bindings, tmp)
+        os.replace(tmp.name, shared)
+        subprocess.run(['node','node_modules/wrangler/bin/wrangler.js','secret','bulk',str(shared),
+                        '--name',args.worker], check=True)
+    domains = account + '/workers/domains'
+    current = call('GET', domains + '?hostname=' + ide_host)
+    if not current:
+        if call('GET', dns_path+'?name='+ide_host, token=zone_token):
+            raise SystemExit('IDE hostname already has a DNS record')
+        call('PUT', domains, dict(environment='production',hostname=ide_host,service=args.worker,zone_id=z))
+    current = call('GET', domains + '?hostname=' + ide_host)
+    if len(current)!=1 or current[0]['service'] != args.worker or current[0]['hostname'] != ide_host:
+        raise SystemExit('IDE hostname is associated with a different Worker')
+    print('Confirmed IDE Worker hostname', ide_host, flush=True)
+    wait_for_access(ide_host, args.team)
 
 
 

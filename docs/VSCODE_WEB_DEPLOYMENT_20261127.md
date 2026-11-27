@@ -20,4 +20,10 @@
 | 源站保护 | 已验证目标区 DNS 权限，已创建并回读源站 WAF 规则。使用 Wrangler 登录凭据及提供的 API Token 创建专用 Access 服务令牌均返回 HTTP 403 |
 | 线上验收 | 源站 DNS 和 Worker 的 IDE 绑定待启用。从 CW 登录后打开工作台及跨账号拒绝访问仍待线上验证 |
 
+更新部署令牌后，已发布 ubuntu 的 IDE。源站使用独立 Service Auth 策略和 Tunnel AUD，服务令牌到期于 2027-11-27 01:57:38 UTC。该 Worker 的 IDE 应用复用 CW 的个人登录策略。
+
+- `ubuntu.ide.xlogic.cc` 新证书生效后，公网 TLS 校验成功，匿名访问返回 HTTP 302 并跳转至个人 Access 登录页。
+- 直接访问源站返回 HTTP 403。用户从 CW 点击后，ubuntu 的编辑器服务按需启动，私有 socket 返回 HTTP 200，用户确认线上工作台可用。真实第二账号的拒绝访问尚未验证，自动化覆盖了账号不匹配、票据重放和授权失效。
+- ubuntu 到 Cloudflare 洛杉矶机房的四条 QUIC 连接采样时平滑 RTT 为 258–272 毫秒。当前版本工作台主脚本的解压大小为 25,159,435 字节。
+
 部署脚本的原始证据在本机忽略目录 `.local/deploy-agent/` 和 `.local/deploy-cloud/`。配置步骤见 [VS Code Web](VSCODE_WEB.md)。
