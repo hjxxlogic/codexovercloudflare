@@ -713,3 +713,36 @@ describe('authorization retirement confirmation', () => {
     });
   });
 });
+
+it.each([true, false])(
+  'refreshes a pre-upgrade IDE attachment on its existing connection (support %s)',
+  async (supported) => {
+    const h = harness();
+    h.agent.serializeAttachment({
+      ...h.agent.deserializeAttachment(),
+      vscodeWeb: true,
+    });
+    h.restore();
+    const start = () =>
+      h
+        .relay()
+        .fetch(
+          new Request('https://internal/ide-start', {
+            headers: { 'x-ide-ticket': 'test-ticket' },
+          }),
+        );
+    const launches = Promise.all([start(), start()]);
+    await vi.waitFor(() => expect(h.frames()).toHaveLength(1));
+    expect(h.frames()[0].type).toBe('channel-welcome');
+    await h.frame(h.agent, {
+      type: 'channel-register',
+      vscodeWeb: true,
+      ...(supported ? { ideRelay: true } : {}),
+    });
+    expect((await launches).map((r) => r.status)).toEqual(
+      supported ? [200, 200] : [409, 409],
+    );
+    expect(h.agent.deserializeAttachment().ideRelay).toBe(supported);
+    expect(h.agent.close).not.toHaveBeenCalled();
+  },
+);

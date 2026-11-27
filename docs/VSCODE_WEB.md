@@ -19,6 +19,8 @@ x0 到 x9 分别运行自己的 Agent 和 Remote-SSH 用户目录中的 VS Code�
 3. 部署带 `IDE_RELAY` 绑定和迁移的 Worker，并更新目标 Linux Agent。浏览器入口沿用 CW 的 HTTPS 域名和个人 Access 应用。新增 Agent 时只需配置主机授权。启动器自动为两种 VS Code 启动方式传入 `--server-base-path /ide/<Agent ID>`。
 4. 在 CW 中打开项目并点击「打开 VS Code」。若打开失败，检查 Agent 日志与 `journalctl --user -u coc-vscode@<Agent-ID>.service`。首次打开时，HostRelayDO 通知 Agent 启动用户服务，并交付 15 秒内有效的一次性回程票据。
 
+遇到 Worker 升级前建立的连接，Relay 会在原连接上重新查询 Agent 的 IDE 能力。使用当前主机的 Agent 凭据访问 `GET /api/v1/agent/status?ide=1` 可核对在线连接声明的 `vscodeWeb` 和 `ideRelay`。
+
 启动票据有效期最长 60 秒，只能兑换一次。IDE 会话最长 8 小时，并受原 CW 凭据到期时间限制。HTTP 每次重新授权，已升级的 WebSocket 每 30 秒复核。通过 CW 登出或移除该主机登录会使相应 IDE 会话失效。仅关闭窗口会保留用户服务，以便下次继续使用。浏览器界面的本地偏好由当前浏览器保存。
 
 ## 双账号验收

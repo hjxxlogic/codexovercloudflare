@@ -864,6 +864,11 @@ export default {
       }
       if (p === '/api/v1/agent/status' && req.method === 'GET') {
         const auth = await authenticateAgent(req, env);
+        if (u.searchParams.get('ide') === '1')
+          return hostStub(env, auth.hostId!).fetch(
+            'https://internal/ide-capability',
+            { headers: { 'x-host': auth.hostId! } },
+          );
         return json(await registryCall(env, 'host', { id: auth.hostId }));
       }
       if (p === '/api/v1/agent/admin-email' && req.method === 'POST') {

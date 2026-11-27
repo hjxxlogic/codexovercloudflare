@@ -89,6 +89,46 @@ export class HostRelayDO extends DurableObject<Env> {
       (ws) => this.a(ws).kind === 'agent' && this.a(ws).bound && live(ws),
     );
   }
+  private ideRefresh = new WeakMap<
+    WebSocket,
+    { done: () => void; wait: Promise<void> }
+  >();
+  private async ideAgent() {
+    const ws = this.agent();
+    if (!ws) throw new AppError('HOST_OFFLINE', 'Agent is offline', 503);
+    const state = this.a(ws);
+    // A WebSocket registered before the Worker upgrade has no ideRelay field.
+    if (state.vscodeWeb && state.ideRelay === undefined) {
+      let refresh = this.ideRefresh.get(ws);
+      if (!refresh) {
+        let done!: () => void;
+        const wait = new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(
+            () =>
+              reject(
+                new AppError(
+                  'HOST_UNAVAILABLE',
+                  'Agent capability refresh timed out',
+                  503,
+                ),
+              ),
+            5000,
+          );
+          done = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        }).finally(() => this.ideRefresh.delete(ws));
+        refresh = { done, wait };
+        this.ideRefresh.set(ws, refresh);
+        this.send(ws, { type: 'channel-welcome', version: 1, id: state.id });
+      }
+      await refresh.wait;
+    }
+    if (this.agent() !== ws)
+      throw new AppError('HOST_OFFLINE', 'Agent connection changed', 503);
+    return ws;
+  }
   private target(id: string) {
     return id === 'agent'
       ? this.agent()
@@ -458,9 +498,13 @@ export class HostRelayDO extends DurableObject<Env> {
         await this.invalidate(crypto.randomUUID());
         return json({ ok: true });
       }
-      if (u.pathname === '/ide-start') {
-        const agent = this.agent();
-        if (!agent) throw new AppError('HOST_OFFLINE', 'Agent is offline', 503);
+      if (u.pathname === '/ide-start' || u.pathname === '/ide-capability') {
+        const agent = await this.ideAgent();
+        if (u.pathname === '/ide-capability')
+          return json({
+            vscodeWeb: !!this.a(agent).vscodeWeb,
+            ideRelay: !!this.a(agent).ideRelay,
+          });
         if (!this.a(agent).vscodeWeb)
           throw new AppError(
             'IDE_DISABLED',
@@ -710,6 +754,15 @@ export class HostRelayDO extends DurableObject<Env> {
         return;
       }
       if (d.type === 'channel-register') {
+        if (a.bound && a.kind === 'agent' && a.ideRelay === undefined) {
+          ws.serializeAttachment({
+            ...a,
+            vscodeWeb: d.vscodeWeb === true,
+            ideRelay: d.ideRelay === true,
+          });
+          this.ideRefresh.get(ws)?.done();
+          return;
+        }
         if (a.bound) throw new Error('Already registered');
         let target: string | undefined;
         if (a.kind === 'manager') {
