@@ -213,11 +213,13 @@ export default {
       }
       originCheck(req);
       const shared = p.match(
-        /^\/api\/v1\/hosts\/([\w-]+)\/(collaborators|shared-session)$/,
+        /^\/api\/v1\/hosts\/([\w-]+)\/(collaborators|shared-session|mcp-access)$/,
       );
       if (shared && ['POST', 'GET'].includes(req.method)) {
         const auth = await authenticate(req, env, shared[1]);
         const input = req.method === 'POST' ? await body(req) : {};
+        if (shared[2] === 'mcp-access')
+          return json(await collaboration(env, auth, '/access', { input }));
         if (shared[2] === 'collaborators')
           return json(await collaboration(env, auth, '/manage', { input }));
         const path = input.name === 'status' ? '/shared' : '/human';

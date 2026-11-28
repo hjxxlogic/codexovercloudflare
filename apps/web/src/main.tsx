@@ -1,3 +1,4 @@
+import { McpAccess } from './mcp-access.tsx';
 import { SharedConversation, useSharedSession } from './shared-session.tsx';
 import { Collaborators } from './collaborators.tsx';
 import './zod-config.ts';
@@ -132,6 +133,11 @@ type Mode = 'cw' | 'admin';
 import './happier/unified-shell.css';
 
 function App({ initial, focused = true, workspace }: SessionPaneProps) {
+  const accessSearch = new URLSearchParams(location.search);
+  const accessHost = accessSearch.get('mcp_access'),
+    accessRequest = accessSearch.get('request');
+  const mcpConsent = accessSearch.has('mcp_request');
+  const reviewingAccess = !!(accessHost && accessRequest) || mcpConsent;
   const domId = useId();
   const language = useLanguage();
   const theme = useThemePreference();
@@ -1128,7 +1134,10 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
         : chunks,
     );
   }, [events]);
-  const sharedSession = useSharedSession(host, selected);
+  const sharedSession = useSharedSession(
+    host,
+    reviewingAccess ? undefined : selected,
+  );
   useEffect(() => {
     setReady(false);
     setControlElsewhere(false);
@@ -1157,7 +1166,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     setSelectedModel('');
     pendingCommand.current = undefined;
     followMessages.current = true;
-    if (!selected || sharedSession) return;
+    if (!selected || sharedSession || reviewingAccess) return;
     let disposed = false,
       timer: ReturnType<typeof setTimeout>,
       handshake: ReturnType<typeof setTimeout>,
@@ -3096,7 +3105,29 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       )}
     </form>
   );
-  const mcpConsent = !!new URLSearchParams(location.search).get('mcp_request');
+  if (accessHost && accessRequest && focused && mode === 'cw' && logged) {
+    const target = hosts.find((h) => h.id === accessHost);
+    return (
+      <main className="mcp-consent">
+        <h1>MCP 访问授权</h1>
+        {target ? (
+          <>
+            <p>主机 {target.name || accessHost}</p>
+            <McpAccess
+              host={accessHost}
+              request={accessRequest}
+              projects={catalogHost === accessHost ? projects : []}
+              sessions={catalogHost === accessHost ? sessions : []}
+            />
+          </>
+        ) : (
+          <p>请选择有权访问此主机的账号登录。</p>
+        )}
+        <a href="/">返回 CW</a>
+      </main>
+    );
+  }
+
   if (mcpConsent && focused && mode === 'cw' && logged && hosts.length) {
     const consentHost = hosts.find((h) => h.id === host);
     return (

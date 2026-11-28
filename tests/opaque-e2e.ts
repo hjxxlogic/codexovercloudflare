@@ -490,15 +490,22 @@ try {
     const live = (
       await api('/sessions?hostId=' + host + '&paged=true')
     ).data.find((s: any) => s.state === 'ready' && s.mode === 'web');
-    await checkCollaboration(
-      page,
-      origin,
-      host,
-      live.id,
-      async (data) =>
-        (await control('/hosts/' + host + '/collaborators', data, webHeaders()))
-          .b,
-    );
+    for (const ask of [false, true])
+      await checkCollaboration(
+        page,
+        origin,
+        host,
+        live.id,
+        async (data) =>
+          (
+            await control(
+              '/hosts/' + host + '/collaborators',
+              data,
+              webHeaders(),
+            )
+          ).b,
+        ask,
+      );
     // Revocation was submitted by the management API from another client.
     await expect(page.locator('.composer-send')).toBeVisible({
       timeout: 22000,

@@ -7,6 +7,8 @@ import {
 import { body, digest, failure, json, type Auth, type Env } from './common.ts';
 import { openEndpoint, endpointCall, submitCommand } from './mcp-endpoint.ts';
 
+import { AccessRequests, type AccessScope } from './mcp-access.ts';
+
 const sessionId = z
   .string()
   .max(230)
@@ -16,6 +18,7 @@ const grantSchema = z.object({
   id: idSchema,
   name: z.string().trim().min(1).max(100),
   revision: z.string(),
+  ask: z.boolean().default(false),
   projects: z.record(
     idSchema,
     z.object({
@@ -61,7 +64,8 @@ export class CollaborationDO extends DurableObject<Env> {
       if ((old?.revision || '') !== input.revision)
         throw new AppError('CONFLICT', 'Reload the current permissions', 409);
       if (d.input.operation === 'remove') {
-        await store.delete(key(input.id));
+        if (old)
+          await store.delete([key(input.id), 'access:' + old.generation]);
         return { removed: true };
       }
       if (d.input.operation !== 'save')
@@ -71,8 +75,33 @@ export class CollaborationDO extends DurableObject<Env> {
         generation: old?.generation || crypto.randomUUID(),
         revision: crypto.randomUUID(),
       };
+      if (old?.ask && !grant.ask)
+        await store.delete('access:' + old.generation);
       await store.put(key(input.id), grant);
       return grant;
+    }
+    if (path === '/access') {
+      if (!d.input?.decision) {
+        const result = [];
+        for (const g of await grants()) {
+          if (!g.ask) continue;
+          const access = await AccessRequests.load(store, g.generation);
+          for (const row of access.rows)
+            if (row.state !== 'denied')
+              result.push({ ...row, grantId: g.id, name: g.name });
+        }
+        return result;
+      }
+      const g = await store.get<Grant>(key(d.input.grantId));
+      if (!g?.ask) denied();
+      const access = await AccessRequests.load(store, g!.generation);
+      await access.decide(
+        idSchema.parse(d.input.id),
+        z
+          .enum(['temporary', 'permanent', 'deny', 'revoke'])
+          .parse(d.input.decision),
+      );
+      return { ok: true };
     }
     if (path === '/grant')
       return (await store.get<Grant>(key(d.id))) || denied();
@@ -86,40 +115,76 @@ export class CollaborationDO extends DurableObject<Env> {
       (!grant || grant.generation !== d.delegation.generation)
     )
       denied();
-    const access = async (g: Grant, project: string, session: string) => {
-      const rule = g.projects[project];
-      if (!Object.hasOwn(g.projects, project) || !rule) return 'none';
-      return (
-        rule.sessions[session] ??
-        ((await store.get('creator:' + session)) === g.generation
-          ? 'write'
-          : rule.default)
-      );
+    const decisions = grant?.ask
+      ? await AccessRequests.load(store, grant.generation)
+      : undefined;
+    const ask = (scope: AccessScope) =>
+      decisions ? decisions.request(scope) : denied();
+    const access = async (
+      g: Grant,
+      project: string,
+      session: string,
+      permissions?: AccessRequests,
+    ) => {
+      const rule = Object.hasOwn(g.projects, project)
+        ? g.projects[project]
+        : undefined;
+      const created = (await store.get('creator:' + session)) === g.generation;
+      const preauthorized =
+        rule?.sessions[session] ??
+        (created && rule ? 'write' : (rule?.default ?? 'none'));
+      const scope = { projectId: project, sessionId: session };
+      if (
+        preauthorized === 'write' ||
+        permissions?.allows({ ...scope, action: 'write' }) ||
+        (permissions?.allows({ action: 'create', projectId: project }) &&
+          (await store.get('access-creator:' + session)) === g.generation)
+      )
+        return 'write';
+      if (
+        preauthorized === 'read' ||
+        permissions?.allows({ ...scope, action: 'read' })
+      )
+        return 'read';
+      return 'none';
     };
     if (path === '/shared') {
       const sid = sessionId.parse(args.sessionId),
         project = idSchema.parse(args.projectId);
-      for (const g of await grants())
-        if ((await access(g, project, sid)) === 'write')
+      for (const g of await grants()) {
+        const permissions = g.ask
+          ? await AccessRequests.load(store, g.generation)
+          : undefined;
+        if ((await access(g, project, sid, permissions)) === 'write')
           return { shared: true };
+      }
       return { shared: false };
     }
     const channel = await openEndpoint(this.env, auth);
     const call = (path: string) => endpointCall(channel, path);
     try {
       if (name === 'list_projects') {
+        const catalog = { action: 'projects' } as const;
+        const all = decisions?.allows(catalog);
+        if (decisions && !all && !Object.keys(grant!.projects).length)
+          return ask(catalog);
         const projects = await call('/hosts/' + host + '/projects');
         const probe = await call('/hosts/' + host + '/probe');
         return {
           instance: probe.operationInstance,
           projects: projects
-            .filter((p: any) => grant && Object.hasOwn(grant.projects, p.id))
+            .filter(
+              (p: any) => all || (grant && Object.hasOwn(grant.projects, p.id)),
+            )
             .map((p: any) => ({ id: p.id, name: p.name })),
         };
       }
       if (name === 'list_sessions') {
         const project = idSchema.parse(args.projectId);
-        if (!grant || !Object.hasOwn(grant.projects, project)) denied();
+        const scope = { action: 'sessions', projectId: project } as const;
+        const listAll = decisions?.allows(scope);
+        if (!listAll && (!grant || !Object.hasOwn(grant.projects, project)))
+          return ask(scope);
         const cursor = z
           .string()
           .max(1024)
@@ -137,8 +202,8 @@ export class CollaborationDO extends DurableObject<Env> {
         for (const s of page.data) {
           if (s.mode !== 'web' || s.external || s.projectId !== project)
             continue;
-          const permission = await access(grant!, project, s.id);
-          if (permission !== 'none')
+          const permission = await access(grant!, project, s.id, decisions);
+          if (listAll || permission !== 'none')
             sessions.push({
               id: s.id,
               title: s.title,
@@ -151,12 +216,12 @@ export class CollaborationDO extends DurableObject<Env> {
       let sid: string;
       if (name === 'start_session') {
         const project = idSchema.parse(args.projectId);
-        if (
-          !grant ||
-          !Object.hasOwn(grant.projects, project) ||
-          !grant.projects[project]?.create
-        )
-          denied();
+        const scope = { action: 'create', projectId: project } as const;
+        const preauthorized =
+          grant &&
+          Object.hasOwn(grant.projects, project) &&
+          grant.projects[project]?.create;
+        if (!preauthorized && !decisions?.allows(scope)) return ask(scope);
         const instance = idSchema.parse(args.instance);
         const requestId = await digest(
           JSON.stringify([
@@ -183,7 +248,8 @@ export class CollaborationDO extends DurableObject<Env> {
             })
           ).id;
         await store.put({
-          ['creator:' + sid]: grant!.generation,
+          [(preauthorized ? 'creator:' : 'access-creator:') + sid]:
+            grant!.generation,
           ['create:' + requestId]: { signature, id: sid },
         });
         await endpointCall(channel, '/sessions', input, requestId, {
@@ -196,9 +262,14 @@ export class CollaborationDO extends DurableObject<Env> {
       const s = await call('/sessions/' + sid);
       if (s.external || s.mode !== 'web') denied();
       const permission = grant
-        ? await access(grant, s.projectId, sid)
+        ? await access(grant, s.projectId, sid, decisions)
         : 'write';
-      if (permission === 'none') denied();
+      const scope = { projectId: s.projectId, sessionId: sid };
+      if (
+        permission === 'none' &&
+        ['read_content', 'read_updates'].includes(name)
+      )
+        return ask({ ...scope, action: 'read' });
       if (name === 'read_content') {
         return await endpointCall(channel, '/sessions/' + sid + '/history', {
           operation: 'content',
@@ -224,7 +295,7 @@ export class CollaborationDO extends DurableObject<Env> {
           ...(!grant ? { approvals: snapshot.approvals } : {}),
         };
       }
-      if (permission !== 'write') denied();
+      if (permission !== 'write') return ask({ ...scope, action: 'write' });
       const humanApproval = name === 'answer_approval' && !grant;
       if (!humanApproval && !['start_session', 'send_message'].includes(name))
         denied();

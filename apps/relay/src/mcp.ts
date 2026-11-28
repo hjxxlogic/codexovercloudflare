@@ -166,10 +166,25 @@ export async function mcpRoute(
         throw new AppError('INVALID_REQUEST', 'Unknown consent decision');
       const host = idSchema.parse(form.get('host')),
         auth = await authenticate(req, env, host);
-      const grant = await collaboration(env, auth, '/grant', {
-        id: idSchema.parse(form.get('id')),
-      });
       const approved = await oauth.approveConsent(req, handle);
+      const grant =
+        form.get('mode') === 'ask'
+          ? await collaboration(env, auth, '/manage', {
+              input: {
+                operation: 'save',
+                id: crypto.randomUUID(),
+                revision: '',
+                ask: true,
+                projects: {},
+                name: (
+                  (await oauth.describeConsent(approved.request)).clientName ||
+                  'MCP'
+                ).slice(0, 100),
+              },
+            })
+          : await collaboration(env, auth, '/grant', {
+              id: idSchema.parse(form.get('id')),
+            });
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request,
         userId: auth.accountId || auth.hash,
@@ -264,6 +279,25 @@ export async function mcpRoute(
       name,
       args,
     });
+    if (data.code === 'ACCESS_CONFIRMATION_REQUIRED') {
+      const confirmation = new URL('/', origin);
+      confirmation.searchParams.set('mcp_access', delegation.host);
+      confirmation.searchParams.set('request', data.accessRequestId);
+      return reply({
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ...data,
+              confirmationUrl: confirmation.href,
+              message:
+                'Ask the user to review this request in CW, then retry the original tool call with the same arguments.',
+            }),
+          },
+        ],
+      });
+    }
     return reply({ content: [{ type: 'text', text: JSON.stringify(data) }] });
   } catch (e) {
     return reply({

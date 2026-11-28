@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { McpAccess } from './mcp-access.tsx';
 import { api } from './api.ts';
 import type { Session } from '../../../packages/protocol/src/index.ts';
 
@@ -12,6 +13,7 @@ type Grant = {
   id: string;
   name: string;
   revision: string;
+  ask?: boolean;
   projects: Record<string, Rules>;
 };
 const empty = (): Grant => ({
@@ -174,7 +176,7 @@ export function Collaborators({
     window.dispatchEvent(new Event('coc-mcp-grants'));
     setMessage(remove ? '授权已撤销' : '权限已保存');
   }
-  async function decide(approve: boolean) {
+  async function decide(approve: boolean, ask = false) {
     const response = await fetch('/authorize', {
       method: 'POST',
       headers: { Accept: 'application/json', 'X-CoC-Consent': '1' },
@@ -183,6 +185,7 @@ export function Collaborators({
         host,
         decision: approve ? 'approve' : 'deny',
         id: grant.id,
+        mode: ask ? 'ask' : 'existing',
       }),
     });
     const result = (await response.json()) as {
@@ -193,162 +196,194 @@ export function Collaborators({
     location.assign(result.redirectTo);
   }
   return (
-    <details
-      className="mcp-grants"
-      open={open}
-      onToggle={(e) => {
-        setOpen(e.currentTarget.open);
-      }}
-    >
-      <summary>MCP 协作者{request ? ' · OAuth 授权' : ''}</summary>
-      {open && (
-        <fieldset disabled={busy || !loaded}>
-          {gateway && (
-            <p>
-              MCP URL <code>{gateway}/mcp</code>
-            </p>
-          )}
-          {client && (
-            <p>
-              <strong>{client.client}</strong>{' '}
-              请求访问下方选中的协作者权限。回调地址{' '}
-              <code>{client.redirectUri}</code>
-            </p>
-          )}
-          <label>
-            协作者
-            <select
-              value={grant.id}
-              onChange={(e) => {
-                setGrant(
-                  grants.find((g) => g.id === e.target.value) || empty(),
-                );
+    <>
+      {!request && (
+        <McpAccess
+          key={host}
+          host={host}
+          projects={projects}
+          sessions={sessions}
+          manage={open}
+        />
+      )}
+      <details
+        className="mcp-grants"
+        open={open}
+        onToggle={(e) => {
+          setOpen(e.currentTarget.open);
+        }}
+      >
+        <summary>MCP 协作者{request ? ' · OAuth 授权' : ''}</summary>
+        {open && (
+          <fieldset disabled={busy || !loaded}>
+            {gateway && (
+              <p>
+                MCP URL <code>{gateway}/mcp</code>
+              </p>
+            )}
+            {client && (
+              <p>
+                <strong>{client.client}</strong>{' '}
+                请求访问下方选中的协作者权限。回调地址{' '}
+                <code>{client.redirectUri}</code>
+              </p>
+            )}
+            {client && (
+              <button
+                type="button"
+                onClick={() => act(() => decide(true, true))}
+              >
+                连接并在访问时询问
+              </button>
+            )}
+            <label>
+              协作者
+              <select
+                value={grant.id}
+                onChange={(e) => {
+                  setGrant(
+                    grants.find((g) => g.id === e.target.value) || empty(),
+                  );
 
-                setMessage('');
-              }}
-            >
-              {grants.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
+                  setMessage('');
+                }}
+              >
+                {grants.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+                <option value={grant.revision ? '' : grant.id}>
+                  新建协作者
                 </option>
-              ))}
-              <option value={grant.revision ? '' : grant.id}>新建协作者</option>
-            </select>
-          </label>
-          <label>
-            名称
-            <input
-              maxLength={100}
-              value={grant.name}
-              onChange={(e) => setGrant({ ...grant, name: e.target.value })}
-            />
-          </label>
-          <p>
-            授权项目：
-            {Object.entries(grant.projects)
-              .map(
-                ([id, r]) =>
-                  (projects.find((p) => p.id === id)?.name || id) +
-                  '（' +
-                  labels[r.default] +
-                  (r.create ? '，可新建' : '') +
-                  '，' +
-                  Object.keys(r.sessions).length +
-                  ' 项会话覆盖）',
-              )
-              .join('、') || '无'}
-          </p>
-          <label>
-            编辑项目
-            <select
-              value={selectedProject}
-              onChange={(e) => setProjectId(e.target.value)}
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selectedProject && (
+              </select>
+            </label>
+            <label>
+              名称
+              <input
+                maxLength={100}
+                value={grant.name}
+                onChange={(e) => setGrant({ ...grant, name: e.target.value })}
+              />
+            </label>
             <label>
               <input
                 type="checkbox"
-                checked={!!rule}
-                onChange={(e) =>
-                  updateRule(
-                    e.target.checked
-                      ? { default: 'none', create: false, sessions: {} }
-                      : undefined,
-                  )
-                }
+                checked={!!grant.ask}
+                onChange={(e) => setGrant({ ...grant, ask: e.target.checked })}
               />
-              允许访问此项目
+              未预授权的访问在 CW 询问
             </label>
-          )}
-          {rule && (
-            <>
-              <LevelSelect
-                label="已有及今后的会话"
-                value={rule.default}
-                onChange={(v) => updateRule({ ...rule, default: v as Level })}
-              />
+            {grants.find((g) => g.id === grant.id)?.ask && !grant.ask && (
+              <p>保存后将撤销此协作者通过访问请求获得的权限。</p>
+            )}
+            <p>
+              授权项目：
+              {Object.entries(grant.projects)
+                .map(
+                  ([id, r]) =>
+                    (projects.find((p) => p.id === id)?.name || id) +
+                    '（' +
+                    labels[r.default] +
+                    (r.create ? '，可新建' : '') +
+                    '，' +
+                    Object.keys(r.sessions).length +
+                    ' 项会话覆盖）',
+                )
+                .join('、') || '无'}
+            </p>
+            <label>
+              编辑项目
+              <select
+                value={selectedProject}
+                onChange={(e) => setProjectId(e.target.value)}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selectedProject && (
               <label>
                 <input
                   type="checkbox"
-                  checked={rule.create}
+                  checked={!!rule}
                   onChange={(e) =>
-                    updateRule({ ...rule, create: e.target.checked })
+                    updateRule(
+                      e.target.checked
+                        ? { default: 'none', create: false, sessions: {} }
+                        : undefined,
+                    )
                   }
                 />
-                允许新建会话并参与自己创建的会话
+                允许访问此项目
               </label>
-              {Array.from(visibleSessions, ([id, title]) => (
+            )}
+            {rule && (
+              <>
                 <LevelSelect
-                  key={id}
-                  label={title}
-                  inherit
-                  value={rule.sessions[id] || ''}
-                  onChange={(v) => {
-                    const overrides = { ...rule.sessions };
-                    if (v) overrides[id] = v as Level;
-                    else delete overrides[id];
-                    updateRule({ ...rule, sessions: overrides });
-                  }}
+                  label="已有及今后的会话"
+                  value={rule.default}
+                  onChange={(v) => updateRule({ ...rule, default: v as Level })}
                 />
-              ))}
-            </>
-          )}
-          <button
-            type="button"
-            disabled={!grant.name.trim() || clean}
-            onClick={() => act(() => save())}
-          >
-            保存权限
-          </button>
-          {grant.revision && (
-            <button type="button" onClick={() => act(() => save(true))}>
-              撤销协作者
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={rule.create}
+                    onChange={(e) =>
+                      updateRule({ ...rule, create: e.target.checked })
+                    }
+                  />
+                  允许新建会话并参与自己创建的会话
+                </label>
+                {Array.from(visibleSessions, ([id, title]) => (
+                  <LevelSelect
+                    key={id}
+                    label={title}
+                    inherit
+                    value={rule.sessions[id] || ''}
+                    onChange={(v) => {
+                      const overrides = { ...rule.sessions };
+                      if (v) overrides[id] = v as Level;
+                      else delete overrides[id];
+                      updateRule({ ...rule, sessions: overrides });
+                    }}
+                  />
+                ))}
+              </>
+            )}
+            <button
+              type="button"
+              disabled={!grant.name.trim() || clean}
+              onClick={() => act(() => save())}
+            >
+              保存权限
             </button>
-          )}
-          {client && (
-            <>
-              <button
-                type="button"
-                disabled={!clean}
-                onClick={() => act(() => decide(true))}
-              >
-                允许此客户端访问
+            {grant.revision && (
+              <button type="button" onClick={() => act(() => save(true))}>
+                撤销协作者
               </button>
-              <button type="button" onClick={() => act(() => decide(false))}>
-                拒绝
-              </button>
-            </>
-          )}
-          {message && <p role="status">{message}</p>}
-        </fieldset>
-      )}
-    </details>
+            )}
+            {client && (
+              <>
+                <button
+                  type="button"
+                  disabled={!clean}
+                  onClick={() => act(() => decide(true))}
+                >
+                  允许此客户端访问
+                </button>
+                <button type="button" onClick={() => act(() => decide(false))}>
+                  拒绝
+                </button>
+              </>
+            )}
+            {message && <p role="status">{message}</p>}
+          </fieldset>
+        )}
+      </details>
+    </>
   );
 }

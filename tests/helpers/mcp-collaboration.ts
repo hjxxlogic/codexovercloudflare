@@ -10,6 +10,7 @@ export async function checkCollaboration(
   host: string,
   sessionId: string,
   manage: (data: any) => Promise<any>,
+  ask = false,
 ) {
   const resource = gateway + '/mcp';
   const denied = await fetch(resource);
@@ -55,12 +56,16 @@ export async function checkCollaboration(
   await consent.goto(auth.authorization_endpoint + '?' + params);
   await consent.getByLabel('授权主机').selectOption(host);
   await consent.getByText('MCP regression', { exact: true }).waitFor();
-  await consent.getByLabel('名称', { exact: true }).fill('测试协作者');
-  await consent.getByLabel('允许访问此项目').check();
-  await consent.getByLabel('允许新建会话并参与自己创建的会话').check();
-  await consent.getByLabel('已有及今后的会话').selectOption('write');
-  await consent.getByRole('button', { name: '保存权限' }).click();
-  await consent.getByRole('button', { name: '允许此客户端访问' }).click();
+  if (ask)
+    await consent.getByRole('button', { name: '连接并在访问时询问' }).click();
+  else {
+    await consent.getByLabel('名称', { exact: true }).fill('测试协作者');
+    await consent.getByLabel('允许访问此项目').check();
+    await consent.getByLabel('允许新建会话并参与自己创建的会话').check();
+    await consent.getByLabel('已有及今后的会话').selectOption('write');
+    await consent.getByRole('button', { name: '保存权限' }).click();
+    await consent.getByRole('button', { name: '允许此客户端访问' }).click();
+  }
   await consent
     .waitForURL(redirect + '?**', { timeout: 8000 })
     .catch(async () => {
@@ -123,6 +128,58 @@ export async function checkCollaboration(
       );
       assert.equal(Boolean(response.isError), error, JSON.stringify(value));
       return value;
+    }
+    if (ask) {
+      const pending = await tool('list_projects', {}, true);
+      assert.equal(pending.code, 'ACCESS_CONFIRMATION_REQUIRED');
+      assert.deepEqual(await tool('list_projects', {}, true), pending);
+      const review = await page.context().newPage();
+      try {
+        await review.goto(pending.confirmationUrl);
+        await review.getByText('查看此主机所有项目的名称和 ID').waitFor();
+        await review
+          .getByRole('button', { name: '临时允许（15 分钟）' })
+          .click();
+        await review.getByText(/有效至/).waitFor();
+        const catalog = await tool('list_projects');
+        assert(catalog.projects.some((p: any) => p.id === 'project'));
+        const read = await tool('read_updates', { sessionId }, true);
+        await review.goto(read.confirmationUrl);
+        await review.getByText(sessionId, { exact: true }).waitFor();
+        await review.getByRole('button', { name: '永久允许' }).click();
+        await review.getByText('已永久允许').waitFor();
+        assert.equal(
+          (await tool('read_updates', { sessionId })).state,
+          'ready',
+        );
+        const message = {
+          sessionId,
+          instance: catalog.instance,
+          requestId: randomUUID(),
+          text: 'declined message',
+        };
+        const write = await tool('send_message', message, true);
+        await review.goto(write.confirmationUrl);
+        await review.getByRole('button', { name: '拒绝请求' }).click();
+        await review.getByText('已拒绝请求', { exact: true }).waitFor();
+        assert.equal(
+          (await tool('send_message', message, true)).code,
+          'FORBIDDEN',
+        );
+        await review.goto(read.confirmationUrl);
+        await review.getByRole('button', { name: '撤销此权限' }).click();
+        await review.getByText('已撤销授权').waitFor();
+        assert.equal(
+          (await tool('read_updates', { sessionId }, true)).code,
+          'ACCESS_CONFIRMATION_REQUIRED',
+        );
+        const [grant] = await manage({});
+        await manage({ ...grant, operation: 'remove' });
+        assert.equal((await tool('list_projects', {}, true)).code, 'FORBIDDEN');
+      } finally {
+        await review.close();
+      }
+      return;
     }
     const catalog = await tool('list_projects');
     assert.deepEqual(
