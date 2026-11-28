@@ -1,6 +1,6 @@
 {
   "name": "codex-over-cloudflare",
-  "version": "0.6.27",
+  "version": "0.6.28",
   "private": true,
   "type": "module",
   "engines": {
@@ -58,6 +58,9 @@
     "test:threads:codex": "python3 tests/real-thread-management.py"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@noble/hashes": "^2.4.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "dompurify": "^3.4.17",
@@ -70,6 +73,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "sodium-javascript": "^0.8.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },

@@ -1,3 +1,5 @@
+import { SharedConversation, useSharedSession } from './shared-session.tsx';
+import { Collaborators } from './collaborators.tsx';
 import './zod-config.ts';
 import { SessionTabs, type SessionPaneProps } from './session-tabs.tsx';
 import {
@@ -1126,6 +1128,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
         : chunks,
     );
   }, [events]);
+  const sharedSession = useSharedSession(host, selected);
   useEffect(() => {
     setReady(false);
     setControlElsewhere(false);
@@ -1154,7 +1157,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     setSelectedModel('');
     pendingCommand.current = undefined;
     followMessages.current = true;
-    if (!selected) return;
+    if (!selected || sharedSession) return;
     let disposed = false,
       timer: ReturnType<typeof setTimeout>,
       handshake: ReturnType<typeof setTimeout>,
@@ -2468,7 +2471,14 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       socket.current?.close();
       socket.current = null;
     };
-  }, [selected?.id, selected?.state === 'ready', takeover, host, reconnect]);
+  }, [
+    selected?.id,
+    selected?.state === 'ready',
+    takeover,
+    host,
+    reconnect,
+    sharedSession,
+  ]);
   const loadModels = useCallback(
     (cursor?: string): Promise<ModelPage> => {
       const ws = socket.current;
@@ -3086,6 +3096,42 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       )}
     </form>
   );
+  const mcpConsent = !!new URLSearchParams(location.search).get('mcp_request');
+  if (mcpConsent && focused && mode === 'cw' && logged && hosts.length) {
+    const consentHost = hosts.find((h) => h.id === host);
+    return (
+      <main className="mcp-consent">
+        <h1>MCP 客户端授权</h1>
+        <label>
+          授权主机
+          <select
+            value={host}
+            onChange={(e) => {
+              setHost(e.target.value);
+              setSelected(undefined);
+              setProject('');
+            }}
+          >
+            <option value="">选择主机</option>
+            {hosts.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name || h.id}
+              </option>
+            ))}
+          </select>
+        </label>
+        {consentHost && (
+          <Collaborators
+            key={host}
+            host={host}
+            projects={catalogHost === host ? projects : []}
+            sessions={catalogHost === host ? sessions : []}
+            current={selected}
+          />
+        )}
+      </main>
+    );
+  }
   const workspaceHeader = (
     <WorkspaceHeader
       host={hosts.find((h) => h.id === host)?.name || host}
@@ -3266,6 +3312,15 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
               }
             >
               <aside className="session-sidebar unified-session-list">
+                {host && online && (
+                  <Collaborators
+                    key={host}
+                    host={host}
+                    projects={projects}
+                    sessions={sessions}
+                    current={selected}
+                  />
+                )}
                 <button
                   className="new-chat"
                   disabled={!online || !host || !project || creating}
@@ -4388,7 +4443,13 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                     />
                   )}
 
-                  {selected ? (
+                  {selected && sharedSession ? (
+                    <SharedConversation
+                      key={selected.id}
+                      host={host}
+                      session={selected}
+                    />
+                  ) : selected ? (
                     <>
                       <div
                         className="messages"

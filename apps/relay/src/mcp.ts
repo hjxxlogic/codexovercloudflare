@@ -1,0 +1,274 @@
+import { z } from 'zod';
+import {
+  AppError,
+  idSchema,
+  errorData,
+} from '../../../packages/protocol/src/admission.ts';
+import { body, json, registryCall, type Auth, type Env } from './common.ts';
+import { version } from '../../../package.json';
+
+type Delegation = {
+  id: string;
+  generation: string;
+  parent: string;
+  host: string;
+};
+export async function collaboration(
+  env: Env,
+  auth: Auth,
+  path: string,
+  input: Record<string, unknown>,
+) {
+  if (auth.role !== 'web' || !auth.hostId)
+    throw new AppError('FORBIDDEN', 'Web login required', 403);
+  const ns = env.COLLABORATION!;
+  const stub = ns.get(
+    ns.idFromName(JSON.stringify([auth.hostId, auth.accountId || auth.hash])),
+  );
+  const response = await stub.fetch('https://internal' + path, {
+    method: 'POST',
+    body: JSON.stringify({ ...input, auth }),
+  });
+  const data: any = await response.json();
+  if (!response.ok)
+    throw new AppError(data.error.code, data.error.message, response.status);
+  return data;
+}
+const string = z.string().min(1);
+const mutation = {
+  requestId: idSchema.describe(
+    'Stable original request ID. Reuse it when retrying.',
+  ),
+  instance: idSchema.describe('operation instance from list_projects'),
+};
+const tools = {
+  list_projects: {
+    description: 'List authorized projects and the host operation instance.',
+    schema: z.object({}).strict(),
+  },
+  list_sessions: {
+    description:
+      'List authorized Codex sessions within a project. Follow nextCursor for more.',
+    schema: z
+      .object({ projectId: idSchema, cursor: z.string().max(1024).optional() })
+      .strict(),
+  },
+  read_updates: {
+    description:
+      'Read session history after an event sequence and check for pending human approvals.',
+    schema: z
+      .object({
+        sessionId: string,
+        after: z.number().int().nonnegative().optional(),
+      })
+      .strict(),
+  },
+  read_content: {
+    description:
+      'Read a retained history event in chunks. Continue with nextOffset.',
+    schema: z
+      .object({
+        sessionId: string,
+        seq: z.number().int().positive(),
+        offset: z.number().int().nonnegative().default(0),
+        revision: z.number().int().nonnegative().optional(),
+      })
+      .strict(),
+  },
+  send_message: {
+    description:
+      'Send a message to a shared Codex session. An active turn accepts queued input.',
+    schema: z
+      .object({ sessionId: string, text: string.max(32000), ...mutation })
+      .strict(),
+  },
+  start_session: {
+    description:
+      'Create a Codex session and optionally send its first message.',
+    schema: z
+      .object({
+        projectId: idSchema,
+        text: string.max(32000).optional(),
+        ...mutation,
+      })
+      .strict(),
+  },
+};
+export const isMcpPublic = (p: string) =>
+  [
+    '/mcp',
+    '/mcp/token',
+    '/mcp/register',
+    '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-protected-resource/mcp',
+    '/.well-known/oauth-authorization-server',
+  ].includes(p);
+export async function mcpRoute(
+  req: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  authenticate: (req: Request, env: Env, host: string) => Promise<Auth>,
+) {
+  const { OAuthAuthorizationServer, AuthorizationError } =
+    await import('@cloudflare/workers-oauth-provider');
+  const url = new URL(req.url),
+    origin = url.origin,
+    resource = origin + '/mcp';
+  const server = new OAuthAuthorizationServer<Env>({
+    issuer: origin,
+    resources: [resource],
+    defaultResource: resource,
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/mcp/token',
+    clientRegistrationEndpoint: '/mcp/register',
+    scopesSupported: ['collaborate'],
+    clientIdMetadataDocumentEnabled: false,
+  });
+  const oauth = server.getOAuthApi(env);
+  if (url.pathname === '/authorize') {
+    try {
+      if (req.method === 'GET') {
+        const request = await oauth.parseAuthRequest(req);
+        if (request.codeChallengeMethod !== 'S256' || !request.codeChallenge)
+          throw new AppError('INVALID_REQUEST', 'S256 PKCE required');
+        const details = await oauth.describeConsent(request);
+        const consent = await oauth.beginConsent(request);
+        await env.OAUTH_KV!.put(
+          'coc-consent:' + consent.handle,
+          JSON.stringify({
+            client: details.clientName,
+            redirectUri: request.redirectUri,
+          }),
+          { expirationTtl: 600 },
+        );
+        consent.headers.set(
+          'Location',
+          origin + '/?mcp_request=' + encodeURIComponent(consent.handle),
+        );
+        return new Response(null, { status: 302, headers: consent.headers });
+      }
+      if (req.method !== 'POST') return new Response(null, { status: 405 });
+      if (
+        req.headers.get('X-CoC-Consent') !== '1' ||
+        req.headers.get('origin') !== origin
+      )
+        throw new AppError('BAD_ORIGIN', 'Origin mismatch', 403);
+      const form = await req.formData(),
+        handle = String(form.get('request'));
+      if (form.get('decision') === 'deny') {
+        const denied = await oauth.denyConsent(req, handle);
+        return Response.json(
+          { redirectTo: denied.headers.get('Location') },
+          { headers: denied.headers },
+        );
+      }
+      if (form.get('decision') !== 'approve')
+        throw new AppError('INVALID_REQUEST', 'Unknown consent decision');
+      const host = idSchema.parse(form.get('host')),
+        auth = await authenticate(req, env, host);
+      const grant = await collaboration(env, auth, '/grant', {
+        id: idSchema.parse(form.get('id')),
+      });
+      const approved = await oauth.approveConsent(req, handle);
+      const { redirectTo } = await oauth.completeAuthorization({
+        request: approved.request,
+        userId: auth.accountId || auth.hash,
+        scope: approved.request.scope,
+        metadata: { name: grant.name },
+        props: {
+          id: grant.id,
+          generation: grant.generation,
+          parent: auth.hash,
+          host,
+        },
+      });
+      return Response.json({ redirectTo }, { headers: approved.headers });
+    } catch (e) {
+      if (e instanceof AuthorizationError)
+        return e.redirectTo
+          ? Response.redirect(e.redirectTo, 302)
+          : json({ error: e.description }, 400);
+      throw e;
+    }
+  }
+  if (url.pathname.startsWith('/.well-known/oauth-protected-resource'))
+    return json({
+      resource,
+      authorization_servers: [origin],
+      bearer_methods_supported: ['header'],
+      scopes_supported: ['collaborate'],
+    });
+  if (url.pathname !== '/mcp') return server.fetch(req, env, ctx);
+  const token = req.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  const valid =
+    token && (await server.validateToken<Delegation>(resource, token, env));
+  if (!valid)
+    return json({ error: 'invalid_token' }, 401, {
+      'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+    });
+  if (req.method !== 'POST')
+    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  const rpc = await body(req);
+  if (!rpc || rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string')
+    return json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request' },
+      },
+      400,
+    );
+  if (rpc.id === undefined) return new Response(null, { status: 202 });
+  const reply = (result: unknown) =>
+    json({ jsonrpc: '2.0', id: rpc.id, result });
+  if (rpc.method === 'initialize')
+    return reply({
+      protocolVersion: ['2025-11-25', '2025-06-18', '2025-03-26'].includes(
+        rpc.params?.protocolVersion,
+      )
+        ? rpc.params.protocolVersion
+        : '2025-11-25',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'CoC', version },
+    });
+  if (rpc.method === 'ping') return reply({});
+  if (rpc.method === 'tools/list')
+    return reply({
+      tools: Object.entries(tools).map(([name, { description, schema }]) => ({
+        name,
+        description,
+        inputSchema: z.toJSONSchema(schema),
+      })),
+    });
+  if (rpc.method !== 'tools/call')
+    return json({
+      jsonrpc: '2.0',
+      id: rpc.id,
+      error: { code: -32601, message: 'Method not found' },
+    });
+  try {
+    const name = rpc.params?.name;
+    if (!Object.hasOwn(tools, name))
+      throw new AppError('INVALID_REQUEST', 'Unknown tool');
+    const args = tools[name as keyof typeof tools].schema.parse(
+      rpc.params.arguments ?? {},
+    );
+    const delegation = valid.props,
+      auth: Auth = await registryCall(env, 'authHash', {
+        hash: delegation.parent,
+      });
+    if (auth.hostId !== delegation.host)
+      throw new AppError('FORBIDDEN', 'Host permission revoked', 403);
+    const data = await collaboration(env, auth, '/tool', {
+      delegation,
+      name,
+      args,
+    });
+    return reply({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+  } catch (e) {
+    return reply({
+      isError: true,
+      content: [{ type: 'text', text: JSON.stringify(errorData(e)) }],
+    });
+  }
+}

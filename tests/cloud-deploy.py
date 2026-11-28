@@ -63,7 +63,7 @@ class CloudArtifactTests(unittest.TestCase):
         shared['kv_namespaces'] = [{'binding': 'SETTINGS', 'id': 'production-kv'}]
         with self.assertRaisesRegex(RuntimeError, 'SETTINGS must be provisioned'):
             cloud.deployment_target(shared, 'r2', 'a' * 64)
-        self.assertEqual(result['kv_namespaces'], [{'binding': 'SETTINGS'}])
+        self.assertEqual(result['kv_namespaces'], [{'binding': 'SETTINGS'}, {'binding': 'OAUTH_KV'}])
         own = json.loads(json.dumps(result))
         own['kv_namespaces'][0]['id'] = 'r2-kv'
         self.assertEqual(cloud.deployment_target(own, 'r2', 'a' * 64)['kv_namespaces'], own['kv_namespaces'])
@@ -170,6 +170,7 @@ class CloudArtifactTests(unittest.TestCase):
             {'name': 'REGISTRY', 'class_name': 'RegistryDO'},
             {'name': 'HOSTS', 'class_name': 'HostRelayDO'},
             {'name': 'IDE_RELAY', 'class_name': 'IdeRelayDO'},
+            {'name': 'COLLABORATION', 'class_name': 'CollaborationDO'},
         ]}}
         cloud.validate_storage_config(config)
         for extra in ({'vars': {'STATE_BACKEND': 'do'}},

@@ -200,7 +200,7 @@ def validate_storage_config(config):
     if 'STATE_BACKEND' in config.get('vars', {}) or config.get('d1_databases'):
         raise RuntimeError('Worker artifact must use Durable Objects without a storage backend selector or database binding')
     bindings = {entry['name']: entry['class_name'] for entry in config.get('durable_objects', {}).get('bindings', [])}
-    if bindings != {'REGISTRY': 'RegistryDO', 'HOSTS': 'HostRelayDO', 'IDE_RELAY': 'IdeRelayDO'}:
+    if bindings != {'REGISTRY': 'RegistryDO', 'HOSTS': 'HostRelayDO', 'IDE_RELAY': 'IdeRelayDO', 'COLLABORATION': 'CollaborationDO'}:
         raise RuntimeError('Worker artifact must bind RegistryDO, HostRelayDO and IdeRelayDO')
 
 
@@ -284,7 +284,7 @@ def deployment_target(config, target, access_aud=None, without_access=False):
         if set(binding) != {'name', 'class_name'}:
             raise RuntimeError('r2 requires Worker-local Durable Object bindings')
     for binding in config.get('kv_namespaces', []):
-        if (binding.get('binding') == 'SETTINGS' and ('id' in binding or 'preview_id' in binding)
+        if (binding.get('binding') in ('SETTINGS','OAUTH_KV') and ('id' in binding or 'preview_id' in binding)
                 and source_worker != 'codex-over-cloudflare-r2'):
             raise RuntimeError('r2 SETTINGS must be provisioned for its own Worker')
     config['vars']['ACCESS_ENABLED'] = 'false' if without_access else 'true'

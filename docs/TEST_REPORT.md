@@ -356,3 +356,7 @@ TypeScript、变更文件 ESLint、网页生产构建和 Worker dry-run 通过�
 ## VS Code Web 本地验证
 
 16 项 CTest 和 493 项 Vitest 通过。新增回归覆盖所有者与其他已配对用户、共享 Access 身份、跨 Agent 与票据重放、CW 登出后的 HTTP 拒绝，以及已建立 WebSocket 的双向转发与撤权关闭。Chromium 工作台回归覆盖点击「打开 VS Code」、新窗口的主机和项目路径，以及原对话草稿保留。另用 ubuntu 已安装的 Remote-SSH CLI（提交 661626d0e72f97806550790a98fb87116c9db825）和微软同提交 Web 组件，通过临时 Unix socket 打开真实工作台、编辑文件并核对保存后的磁盘内容。两项验证分别覆盖 CW 入口和编辑器，真实 Tunnel 与跨系统账号访问仍需在部署环境验收，步骤见 [VS Code Web](VSCODE_WEB.md)。
+
+## Worker MCP 协作回归
+
+`tests/opaque-e2e.ts` 使用本地 workerd、未修改的 0.6.27 Agent、模拟 Codex、MCP SDK 和 Chromium 覆盖发现、注册、同意、PKCE、刷新令牌，以及共享写入、关闭网页后的操作和返回网页审批。测试还覆盖重复提交、独立的新建权限、会话例外、降权与撤销。

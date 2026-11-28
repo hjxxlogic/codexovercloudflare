@@ -5,6 +5,8 @@ import {
 } from '../../../packages/protocol/src/admission.ts';
 export interface Env {
   OWNER_SECRET: string;
+  OAUTH_KV?: KVNamespace;
+  COLLABORATION?: DurableObjectNamespace;
   SETTINGS?: KVNamespace;
   ACCESS_ENABLED?: string;
   ACCESS_TEAM_DOMAIN?: string;

@@ -1,3 +1,4 @@
+import { checkCollaboration } from './helpers/mcp-collaboration.ts';
 import { openNavigation, openSettings } from './helpers/workspace-ui.ts';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -172,6 +173,8 @@ try {
         '127.0.0.1',
         '--port',
         String(port),
+        '--local-upstream',
+        '127.0.0.1:' + port,
         '--persist-to',
         join(root, 'worker'),
         '--var',
@@ -483,6 +486,25 @@ try {
   report.checks.push(
     'Browser project selection, prompt streaming and history after reload',
   );
+  if (!online) {
+    const live = (
+      await api('/sessions?hostId=' + host + '&paged=true')
+    ).data.find((s: any) => s.state === 'ready' && s.mode === 'web');
+    await checkCollaboration(
+      page,
+      origin,
+      host,
+      live.id,
+      async (data) =>
+        (await control('/hosts/' + host + '/collaborators', data, webHeaders()))
+          .b,
+    );
+    // Revocation was submitted by the management API from another client.
+    await expect(page.locator('.composer-send')).toBeVisible({
+      timeout: 22000,
+    });
+    await expect(page.getByLabel('任务内容')).toBeEnabled();
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel('任务内容').fill('hold browser queue');
   try {

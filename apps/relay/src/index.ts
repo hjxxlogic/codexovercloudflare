@@ -1,3 +1,5 @@
+import { isMcpPublic, mcpRoute, collaboration } from './mcp.ts';
+export { CollaborationDO } from './collaboration.ts';
 import {
   accessEnabled,
   accessUser,
@@ -123,7 +125,11 @@ function internal(
   });
 }
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(
+    req: Request,
+    env: Env,
+    ctx?: ExecutionContext,
+  ): Promise<Response> {
     try {
       const u = new URL(req.url);
       if (env.IDE_DOMAIN && u.hostname.endsWith('.' + env.IDE_DOMAIN))
@@ -142,7 +148,20 @@ export default {
         guest ||
         p.startsWith('/downloads') ||
         (env.ACCESS_PUBLIC_HEALTH === 'true' && p === '/api/v1/healthz');
+      if (!guest && isMcpPublic(p))
+        return await mcpRoute(req, env, ctx!, authenticate);
       if (!publicAccessPath) await verifyAccess(req, env);
+      if (!guest && p === '/authorize')
+        return await mcpRoute(req, env, ctx!, authenticate);
+      if (
+        !guest &&
+        p.startsWith('/api/v1/mcp-consent/') &&
+        req.method === 'GET'
+      ) {
+        const handle = p.slice('/api/v1/mcp-consent/'.length);
+        const info = await env.OAUTH_KV!.get('coc-consent:' + handle, 'json');
+        return info ? json(info) : json({ error: 'Expired request' }, 404);
+      }
       if (!guest && p.startsWith('/ide/')) {
         const match = p.match(/^\/ide\/([\w-]{1,100})(\/|$)/);
         if (!match) return new Response(null, { status: 404 });
@@ -193,6 +212,31 @@ export default {
         });
       }
       originCheck(req);
+      const shared = p.match(
+        /^\/api\/v1\/hosts\/([\w-]+)\/(collaborators|shared-session)$/,
+      );
+      if (shared && ['POST', 'GET'].includes(req.method)) {
+        const auth = await authenticate(req, env, shared[1]);
+        const input = req.method === 'POST' ? await body(req) : {};
+        if (shared[2] === 'collaborators')
+          return json(await collaboration(env, auth, '/manage', { input }));
+        const path = input.name === 'status' ? '/shared' : '/human';
+        if (
+          ![
+            'status',
+            'send_message',
+            'answer_approval',
+            'read_updates',
+          ].includes(input.name)
+        )
+          throw new AppError('INVALID_REQUEST', 'Unknown shared action');
+        return json(
+          await collaboration(env, auth, path, {
+            name: input.name,
+            args: input.args,
+          }),
+        );
+      }
       const ide = p.match(/^\/api\/v1\/hosts\/([\w-]+)\/ide$/);
       if (ide && req.method === 'GET') {
         const auth = await authenticate(req, env, ide[1]);

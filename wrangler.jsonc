@@ -10,6 +10,7 @@
     },
   ],
   "main": "apps/relay/src/index.ts",
+  "compatibility_flags": ["nodejs_compat"],
   "compatibility_date": "2026-10-24",
   "vars": {
     "ADMIN_EMAIL": "huangjielg@gmail.com",
@@ -24,6 +25,7 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "COLLABORATION", "class_name": "CollaborationDO" },
       { "name": "IDE_RELAY", "class_name": "IdeRelayDO" },
       {
         "name": "REGISTRY",
@@ -35,7 +37,7 @@
       },
     ],
   },
-  "kv_namespaces": [{ "binding": "SETTINGS" }],
+  "kv_namespaces": [{ "binding": "SETTINGS" }, { "binding": "OAUTH_KV" }],
   "triggers": {
     "crons": [],
   },
@@ -45,6 +47,7 @@
       "new_sqlite_classes": ["RegistryDO", "HostRelayDO"],
     },
     { "tag": "v2-ide-relay", "new_sqlite_classes": ["IdeRelayDO"] },
+    { "tag": "v3-mcp", "new_sqlite_classes": ["CollaborationDO"] },
   ],
   "observability": {
     "enabled": true,

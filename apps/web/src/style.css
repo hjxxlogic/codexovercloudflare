@@ -1682,3 +1682,31 @@ progress {
     background: white;
   }
 }
+
+.mcp-grants {
+  margin: 0.4rem 0;
+}
+.mcp-grants summary {
+  cursor: pointer;
+}
+.mcp-grants fieldset {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  max-height: 60vh;
+  overflow: auto;
+}
+.mcp-grants label,
+.mcp-grants code {
+  overflow-wrap: anywhere;
+}
+.mcp-grants select,
+.mcp-grants input {
+  max-width: 100%;
+}
+
+.mcp-consent {
+  max-width: 40rem;
+  margin: 3rem auto;
+  padding: 1rem;
+}

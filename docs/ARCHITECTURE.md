@@ -117,3 +117,9 @@ Agent 接收主线程 `thread/tokenUsage/updated` 后，将 `last.totalTokens` �
 ## VS Code Web
 
 CW 在 Relay 申请一次性票据，Registry 在兑换与使用时核对浏览器凭据、Access 身份及目标主机权限。HostRelayDO 将启动通知发给已声明该功能的 Agent。IDE 在 CW 同一主机名的 `/ide/<Agent ID>/` 下访问 Worker，复用 CW 的个人 Access 校验，每个 Agent 的 IdeRelayDO 使用一次性票据接受该 Agent 的独立出站 WebSocket。DO 按请求 ID 转发 HTTP 和 WebSocket，使用 64 KiB 数据块和读额度限制单请求缓冲。Agent 通过同一 Linux 用户的私有 socket 访问编辑器。断线会关闭活动流，写请求由调用方决定是否重试。Worker 可以看到 IDE 内容。配置与迁移见[部署设计](VSCODE_WEB.md)。
+
+## MCP 协作
+
+同一 Worker 提供 Streamable HTTP、OAuth 元数据、动态注册、S256 PKCE 和 CoC 的浏览器授权确认。OAuth 事务和令牌由独立的 OAUTH_KV 保存。访问令牌绑定原始网页凭据、主机和协作者授权代次。每次工具操作通过 Registry 重新校验父凭据，再由按主机和管理者划分的 CollaborationDO 读取当前规则。授权编辑有修订检查，删除后重新建立的同名授权不会恢复原令牌。
+
+Worker 作为现有网页协议的客户端建立经 HostRelayDO 转发的加密连接。用户和 MCP 对共享会话的写入使用同一份持久化投递状态并串行提交，审批指令只通过已登录网页的接口传入。会话运行、Codex 权限与沙箱仍由目标主机的原有协议处理。普通网页会话继续使用现有端到端通道。
