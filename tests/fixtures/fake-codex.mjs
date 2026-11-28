@@ -389,6 +389,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       send({ method: 'test/staleCompletionProcessed', params: {} });
     }
 
+    if (text === 'shared scrollback fixture') {
+      for (let index = 0; index < 40; index++)
+        send({
+          method: 'item/agentMessage/delta',
+          params: {
+            turnId: result.turn.id,
+            itemId: 'history-' + index,
+            delta:
+              'Shared history row ' + index + '\n\n' + 'message '.repeat(800),
+          },
+        });
+    }
     if (text.startsWith('scope-approvals:')) {
       const count = Number(text.split(':')[1]);
       for (let n = 0; n < count; n++) {

@@ -237,6 +237,69 @@ export async function checkCollaboration(
       .getByText('echo: human shared message', { exact: true })
       .waitFor();
     const workspace = page.url();
+    const remoteSend = (text: string) =>
+      tool('send_message', {
+        sessionId,
+        instance: write.instance,
+        requestId: randomUUID(),
+        text,
+      });
+    await remoteSend('shared scrollback fixture');
+    const log = page.getByRole('log', { name: '对话消息' });
+    await log
+      .getByText('echo: shared scrollback fixture', { exact: true })
+      .waitFor();
+    const older = log.getByRole('button', { name: '加载更早内容' });
+    await older.click();
+    await expect(
+      log.getByText('正在加载更早内容…', { exact: true }),
+    ).toHaveCount(0);
+    const first = log.getByText('Shared history row 0', { exact: true });
+    for (let n = 0; n < 8 && !(await first.count()); n++) {
+      if (!(await older.count())) break;
+      await older.click();
+      await expect(
+        log.getByText('正在加载更早内容…', { exact: true }),
+      ).toHaveCount(0);
+    }
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport();
+    const top = await first.evaluate((el) => el.getBoundingClientRect().top);
+    const checkpoint = (
+      await tool('read_updates', { sessionId, after: Number.MAX_SAFE_INTEGER })
+    ).history.snapshotSeq;
+    await remoteSend('shared latest marker');
+    const latestText = 'echo: shared latest marker';
+    await expect
+      .poll(async () => {
+        const tail = await tool('read_updates', {
+          sessionId,
+          after: checkpoint,
+        });
+        return JSON.stringify(tail.history.events).includes(latestText);
+      })
+      .toBe(true);
+    await expect(first).toBeInViewport();
+    assert(
+      Math.abs(
+        top - (await first.evaluate((el) => el.getBoundingClientRect().top)),
+      ) <= 2,
+    );
+    await log.getByRole('button', { name: '返回最新内容' }).click();
+    await expect(log.getByText(latestText, { exact: true })).toBeInViewport();
+    await remoteSend('hold shared queue');
+    await input.fill('steer-reject queued by human');
+    await composer.getByRole('button', { name: '排队消息' }).click();
+    const queue = page.getByRole('region', { name: '排队消息' });
+    await expect(queue.getByText('steer-reject queued by human')).toBeVisible();
+    await queue.getByRole('button', { name: '取消排队' }).click();
+    await expect(queue).toHaveCount(0);
+    await input.fill('steer-reject run shared queue now');
+    await composer.getByRole('button', { name: '排队消息' }).click();
+    await queue.getByRole('button', { name: '立即执行' }).click();
+    await expect(
+      log.getByText('echo: steer-reject run shared queue now', { exact: true }),
+    ).toBeVisible();
     await page.goto('about:blank');
     await tool('send_message', {
       sessionId,
@@ -251,7 +314,13 @@ export async function checkCollaboration(
       )
       .toBe(true);
     await page.goto(workspace);
-    await page.getByRole('button', { name: '允许本次', exact: true }).click();
+    const approval = page.getByRole('region', { name: '待确认请求' });
+    await expect(
+      approval.getByRole('heading', { name: '请求运行命令' }),
+    ).toBeVisible();
+    await approval
+      .getByRole('button', { name: '允许本次', exact: true })
+      .click();
     await expect
       .poll(
         async () =>

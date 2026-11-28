@@ -305,6 +305,8 @@ export class CollaborationDO extends DurableObject<Env> {
         if (
           command.action !== 'models' &&
           command.action !== 'interrupt' &&
+          command.action !== 'queueRun' &&
+          command.action !== 'queueCancel' &&
           command.action !== 'autoApproval'
         )
           return denied();

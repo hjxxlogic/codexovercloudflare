@@ -1,9 +1,5 @@
 import { McpAccess } from './mcp-access.tsx';
-import {
-  SharedConversation,
-  sharedComposerCommand,
-  useSharedSession,
-} from './shared-session.tsx';
+import { sharedComposerCommand, useSharedSession } from './shared-session.ts';
 import { Collaborators } from './collaborators.tsx';
 import './zod-config.ts';
 import { SessionTabs, type SessionPaneProps } from './session-tabs.tsx';
@@ -13,7 +9,7 @@ import {
   EmailSelfServiceSettings,
 } from './email-self-service.tsx';
 import { PromptQueue } from './prompt-queue.tsx';
-import { contextUsageFromEvent } from './context-usage.tsx';
+import { ContextUsage, contextUsageFromEvent } from './context-usage.tsx';
 import {
   SessionNavigation,
   SessionHeading,
@@ -102,7 +98,7 @@ import {
   type DeviceCredential,
 } from './authorized-devices.tsx';
 import { FilePreview } from './file-preview.tsx';
-import { SessionComposer } from './session-composer.tsx';
+import { AutoApproval } from './auto-approval.tsx';
 import { AgentUpdates } from './agent-updates.tsx';
 import { RemoteConfiguration } from './remote-configuration.tsx';
 import { AgentVersions } from './agent-versions.tsx';
@@ -400,6 +396,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     const message = requestErrorMessage(error);
     if (message !== undefined) setError(message);
   };
+  const scrollToLatest = useRef(false);
   const captureHistoryAnchor = () => {
     const anchor =
       messageList.current?.querySelector<HTMLElement>('[data-event-seq]');
@@ -1119,6 +1116,14 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     const anchor = historyAnchor.current;
     historyAnchor.current = null;
     const list = messageList.current;
+    if (list && scrollToLatest.current) {
+      scrollToLatest.current = false;
+      followMessages.current = true;
+      setAway(false);
+      list.scrollTop = list.scrollHeight;
+      messageScrollTop.current = list.scrollTop;
+      return;
+    }
     if (!anchor || !list) return;
     const restored = list?.querySelector<HTMLElement>(
       `[data-event-seq="${anchor.seq}"]`,
@@ -1158,6 +1163,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     setProjectReadOnly(false);
     setTerminalControl(undefined);
     messageScrollTop.current = 0;
+    scrollToLatest.current = false;
     historyAnchor.current = null;
     setContentChunks({});
     setReadingContent({});
@@ -1171,42 +1177,6 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     pendingCommand.current = undefined;
     followMessages.current = true;
     if (!selected || reviewingAccess) return;
-    if (sharedSession) {
-      let active = true;
-      let cache: HistoryCache | undefined;
-      const signal = new AbortController();
-      setPending(false);
-      setBusy(selected.running);
-      void (async () => {
-        const { identity } = await api(
-          '/client/identity?hostId=' + encodeURIComponent(host),
-          undefined,
-          signal.signal,
-        );
-        if (!active) return;
-        cache = new HistoryCache(
-          JSON.stringify([location.origin, identity, host, selected.id]),
-        );
-        localHistory.current = cache;
-        const [draft, model] = await Promise.all([
-          cache.record('draft'),
-          cache.record('model'),
-        ]);
-        if (!active) return;
-        setText((current) => current || draft || '');
-        const restored = modelIdSchema.safeParse(model);
-        if (restored.success) setSelectedModel(restored.data);
-        setDraftReady(true);
-      })().catch((e) => {
-        if (active) report(e);
-      });
-      return () => {
-        active = false;
-        signal.abort();
-        localHistory.current = null;
-        cache?.close();
-      };
-    }
     let disposed = false,
       timer: ReturnType<typeof setTimeout>,
       handshake: ReturnType<typeof setTimeout>,
@@ -1466,7 +1436,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       if (id === selected.id) observeHeads(heads);
     };
     const connect = async () => {
-      if (disposed || terminal || connecting) return;
+      if (sharedSession || disposed || terminal || connecting) return;
       clearTimeout(timer);
       connecting = true;
       setStatus(attempt ? '正在重连' : '正在连接');
@@ -1859,6 +1829,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
         );
       applyHistoryGap(page);
       if (olderView.current) captureHistoryAnchor();
+      else scrollToLatest.current = true;
       setEvents((previous) => {
         const merged = mergeEvents([
           ...page.events.filter((event) =>
@@ -2016,61 +1987,63 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
             JSON.stringify([location.origin, identity, host, selected.id]),
           );
           localHistory.current = cache;
-          const deliveryId = await deliveryIdentity();
-          if (disposed) return;
-          const deliveryCache = cache;
-          commandDelivery = new CommandDelivery(
-            {
-              record: (key, value) =>
-                deliveryCache.record(key + ':' + deliveryId, value),
-            },
-            (payload) => {
-              const ws = socket.current;
-              if (!disposed && ws)
-                ws.onmessage?.(
-                  new MessageEvent('message', {
-                    data: JSON.stringify(payload),
-                  }),
-                );
-            },
-            {
-              heads: observeHeads,
-              content: async (stream, lane, allocation, resultSeq, offset) =>
-                readApi(
-                  `/sessions/${selected.id}/delivery?stream=${stream}&lane=${lane}&instance=${allocation.instance}&streamSerial=${allocation.streamSerial}&creditGeneration=${allocation.creditGeneration}&contentSeq=${resultSeq}&offset=${offset}`,
-                  controller.signal,
-                ),
-              read: async (stream, lane, seq, exchangeId, receipt) =>
-                readApi(
-                  `/sessions/${selected.id}/delivery?stream=${stream}&lane=${lane}${exchangeId ? `&exchangeId=${exchangeId}` : ''}${seq === undefined ? '' : `&seq=${seq}`}${receipt ? `&resultReceived=${receipt.received}&resultBytes=${receipt.bytes}${receipt.instance ? `&instance=${receipt.instance}&streamSerial=${receipt.streamSerial}&creditGeneration=${receipt.creditGeneration}` : ''}` : ''}`,
-                  controller.signal,
-                  commandController
-                    ? { 'X-CoC-Controller': commandController }
-                    : undefined,
-                ),
-              send: async (frame) => {
-                if (disposed || !commandController)
-                  throw new Error('Controller is unavailable');
-                try {
-                  await api(
-                    `/sessions/${selected.id}/delivery`,
-                    { ...(frame as object), controller: commandController },
-                    controller.signal,
-                  );
-                } catch (error) {
-                  if (
-                    authorizationFailed(error) ||
-                    (error instanceof ApiError &&
-                      error.code === 'STALE_CONTROLLER')
-                  ) {
-                    commandDelivery?.disconnect();
-                    report(error);
-                  }
-                  throw error;
-                }
+          if (!sharedSession) {
+            const deliveryId = await deliveryIdentity();
+            if (disposed) return;
+            const deliveryCache = cache;
+            commandDelivery = new CommandDelivery(
+              {
+                record: (key, value) =>
+                  deliveryCache.record(key + ':' + deliveryId, value),
               },
-            },
-          );
+              (payload) => {
+                const ws = socket.current;
+                if (!disposed && ws)
+                  ws.onmessage?.(
+                    new MessageEvent('message', {
+                      data: JSON.stringify(payload),
+                    }),
+                  );
+              },
+              {
+                heads: observeHeads,
+                content: async (stream, lane, allocation, resultSeq, offset) =>
+                  readApi(
+                    `/sessions/${selected.id}/delivery?stream=${stream}&lane=${lane}&instance=${allocation.instance}&streamSerial=${allocation.streamSerial}&creditGeneration=${allocation.creditGeneration}&contentSeq=${resultSeq}&offset=${offset}`,
+                    controller.signal,
+                  ),
+                read: async (stream, lane, seq, exchangeId, receipt) =>
+                  readApi(
+                    `/sessions/${selected.id}/delivery?stream=${stream}&lane=${lane}${exchangeId ? `&exchangeId=${exchangeId}` : ''}${seq === undefined ? '' : `&seq=${seq}`}${receipt ? `&resultReceived=${receipt.received}&resultBytes=${receipt.bytes}${receipt.instance ? `&instance=${receipt.instance}&streamSerial=${receipt.streamSerial}&creditGeneration=${receipt.creditGeneration}` : ''}` : ''}`,
+                    controller.signal,
+                    commandController
+                      ? { 'X-CoC-Controller': commandController }
+                      : undefined,
+                  ),
+                send: async (frame) => {
+                  if (disposed || !commandController)
+                    throw new Error('Controller is unavailable');
+                  try {
+                    await api(
+                      `/sessions/${selected.id}/delivery`,
+                      { ...(frame as object), controller: commandController },
+                      controller.signal,
+                    );
+                  } catch (error) {
+                    if (
+                      authorizationFailed(error) ||
+                      (error instanceof ApiError &&
+                        error.code === 'STALE_CONTROLLER')
+                    ) {
+                      commandDelivery?.disconnect();
+                      report(error);
+                    }
+                    throw error;
+                  }
+                },
+              },
+            );
+          }
           const savedDraft = await cache.record('draft').catch(() => undefined);
           const savedModel = await cache.record('model').catch(() => undefined);
           const savedPending = await cache
@@ -2080,7 +2053,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
           const restoredModel = modelIdSchema.safeParse(savedModel);
           if (restoredModel.success) setSelectedModel(restoredModel.data);
           setText((current) => current || savedDraft || '');
-          if (savedPending) {
+          if (!sharedSession && savedPending) {
             pendingCommand.current = savedPending;
             setUnconfirmed(savedPending);
             void checkPending();
@@ -2402,6 +2375,12 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                   ? { ...current, ...snapshot.session }
                   : current,
               );
+              if (sharedSession) {
+                setReady(snapshot.session.state === 'ready');
+                setStatus(
+                  snapshot.session.state === 'ready' ? '已连接' : '只读',
+                );
+              }
               setApprovals(snapshot.approvals);
               running = snapshot.session.running;
               activeTask = snapshot.session.activeTask;
@@ -2468,6 +2447,17 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     window.addEventListener('online', recoverControl);
     document.addEventListener('visibilitychange', recoverControl);
     void connectHistory();
+    let sharedTimer: ReturnType<typeof setTimeout>;
+    const refreshShared = async () => {
+      try {
+        if (!document.hidden) await refreshSession.current?.();
+      } catch (error) {
+        if (!disposed) report(error);
+      } finally {
+        if (!disposed) sharedTimer = setTimeout(refreshShared, 1500);
+      }
+    };
+    if (sharedSession) void refreshShared();
     if (selected.state === 'ready') void connect();
     else
       setStatus(
@@ -2481,6 +2471,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       );
     return () => {
       disposed = true;
+      clearTimeout(sharedTimer);
       window.removeEventListener('online', recoverControl);
       document.removeEventListener('visibilitychange', recoverControl);
       refreshSession.current = undefined;
@@ -2566,6 +2557,20 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     [ready, online, selected?.id, selected?.external, sharedSession, host],
   );
   const setAutoApproval = (enabled: boolean): Promise<void> => {
+    if (sharedSession && selected && ready && online) {
+      const sessionId = selected.id;
+      return sharedComposerCommand(host, sessionId, {
+        action: 'autoApproval',
+        requestId: crypto.randomUUID(),
+        enabled,
+      }).then((result) => {
+        if (result.autoApproval !== enabled)
+          throw new Error(t('自动批准设置未确认，请重新连接核对。'));
+        setSelected((s) =>
+          s?.id === sessionId ? { ...s, autoApproval: enabled } : s,
+        );
+      });
+    }
     const ws = socket.current;
     if (!ready || !online || ws?.readyState !== WebSocket.OPEN)
       return Promise.reject(new Error(t('请先连接会话。')));
@@ -2592,15 +2597,6 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       }
     });
   };
-  const changeDraft = (value: string) => {
-    setText(value);
-    void localHistory.current?.saveDraft(value).catch(report);
-  };
-  const sharedSnapshot = useCallback((s: Session) => {
-    setReady(s.state === 'ready');
-    setBusy(s.running);
-    setStatus(s.state === 'ready' ? '已连接' : '只读');
-  }, []);
   const openModels = () => {
     if (selected?.external) {
       setError('外部会话请在原客户端切换模型。');
@@ -2613,6 +2609,52 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     text?: string;
     [key: string]: unknown;
   }) => {
+    if (sharedSession && selected) {
+      if (!ready || !online || pending) return false;
+      const cache = localHistory.current;
+      if (!cache) return false;
+      const isInput = data.action === 'prompt' || data.action === 'enqueue';
+      if (data.action === 'interrupt' && !selected.activeTask) {
+        setError(t('尚未取得任务身份，请刷新状态后再停止。'));
+        return false;
+      }
+      setPending(true);
+      void (async () => {
+        const request = { ...data, requestId: crypto.randomUUID() };
+        // Keep retries in this tab independent from other humans sharing the session.
+        const inputKey = isInput
+          ? 'shared-input:' + (await deliveryIdentity())
+          : undefined;
+        if (inputKey) {
+          const prior = await cache.record(inputKey);
+          if (prior && prior.text === data.text && prior.model === data.model)
+            request.requestId = prior.requestId;
+          await cache.record(inputKey, request);
+        }
+        if (localHistory.current !== cache) return;
+        await sharedComposerCommand(host, selected.id, {
+          ...request,
+          ...((data.action === 'interrupt' || data.action === 'queueRun') &&
+          selected.activeTask
+            ? { target: selected.activeTask }
+            : {}),
+        });
+        if (inputKey && localHistory.current === cache) {
+          setText((current) => (current === data.text ? '' : current));
+          if (draft.current === data.text) await cache.saveDraft('');
+          await cache.record(inputKey, null);
+          if (olderView.current) loadHistory.current(0, true);
+        }
+        if (localHistory.current === cache) await refreshSession.current?.();
+      })()
+        .catch((error) => {
+          if (localHistory.current === cache) report(error);
+        })
+        .finally(() => {
+          if (localHistory.current === cache) setPending(false);
+        });
+      return true;
+    }
     if (socket.current?.readyState !== WebSocket.OPEN || !ready || !online)
       return false;
     const isInput = data.action === 'prompt' || data.action === 'enqueue';
@@ -4530,27 +4572,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                     />
                   )}
 
-                  {selected && sharedSession ? (
-                    <SharedConversation
-                      key={selected.id}
-                      host={host}
-                      session={selected}
-                      online={online}
-                      text={text}
-                      selectedModel={selectedModel}
-                      draftReady={draftReady}
-                      onChange={changeDraft}
-                      openModels={openModels}
-                      onSnapshot={sharedSnapshot}
-                      onSent={(sent) => {
-                        setText((current) => (current === sent ? '' : current));
-                        if (draft.current === sent)
-                          void localHistory.current
-                            ?.saveDraft('')
-                            .catch(report);
-                      }}
-                    />
-                  ) : selected ? (
+                  {selected ? (
                     <>
                       <div
                         className="messages"
@@ -4781,29 +4803,10 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                             )}
                         </div>
                       ) : (
-                        <SessionComposer
-                          selected={selected}
-                          text={text}
-                          selectedModel={selectedModel}
-                          ready={ready}
-                          online={online}
-                          busy={busy}
-                          pending={pending}
-                          status={status}
-                          draftReady={draftReady}
-                          sendDisabled={
-                            !ready ||
-                            !online ||
-                            pending ||
-                            !!unconfirmed ||
-                            (!selected.external && !busy && !!promptProgress) ||
-                            (!!selected.external && !selected.queueEnabled)
-                          }
-                          openModels={openModels}
-                          onInterrupt={() => send({ action: 'interrupt' })}
-                          setAutoApproval={setAutoApproval}
-                          onChange={changeDraft}
-                          onSubmit={() => {
+                        <form
+                          className="composer"
+                          onSubmit={(e) => {
+                            e.preventDefault();
                             if (text.trim() === '/model') {
                               openModels();
                               if (!selected.external) {
@@ -4835,7 +4838,141 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                               });
                             }
                           }}
-                        />
+                        >
+                          <label>
+                            <span className="composer-label">
+                              {t('任务内容')}
+                            </span>
+                            <textarea
+                              aria-label={t('任务内容')}
+                              value={text}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === 'Enter' &&
+                                  !e.shiftKey &&
+                                  !e.nativeEvent.isComposing &&
+                                  !matchMedia('(pointer: coarse)').matches
+                                ) {
+                                  e.preventDefault();
+                                  e.currentTarget.form?.requestSubmit();
+                                }
+                              }}
+                              onChange={(e) => {
+                                setText(e.target.value);
+                                void localHistory.current
+                                  ?.saveDraft(e.target.value)
+                                  .catch(report);
+                              }}
+                              maxLength={64000}
+                              title={t('Enter 发送，Shift + Enter 换行')}
+                              disabled={
+                                !draftReady ||
+                                (selected.external && !selected.queueEnabled)
+                              }
+                              placeholder={
+                                selected.external
+                                  ? t('加入原客户端队列…')
+                                  : busy
+                                    ? t('输入消息，当前轮结束后自动执行…')
+                                    : t('发送消息给 Codex…')
+                              }
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="model-toggle"
+                            onClick={openModels}
+                          >
+                            <Icon name="activity" size={15} />
+                            <span>{selectedModel || t('选择模型')}</span>
+                          </button>
+                          {busy && !selected.external && (
+                            <button
+                              type="button"
+                              disabled={!ready || !online || pending}
+                              onClick={() => send({ action: 'interrupt' })}
+                            >
+                              {t('停止本轮')}
+                            </button>
+                          )}
+                          {
+                            <button
+                              type="submit"
+                              className="composer-send"
+                              aria-label={
+                                selected.external
+                                  ? t('加入队列')
+                                  : busy || selected.promptQueue?.length
+                                    ? t('排队消息')
+                                    : t('发送')
+                              }
+                              title={
+                                selected.external
+                                  ? t('加入队列')
+                                  : busy || selected.promptQueue?.length
+                                    ? t('排队消息')
+                                    : t('发送')
+                              }
+                              disabled={
+                                !ready ||
+                                !online ||
+                                pending ||
+                                !!unconfirmed ||
+                                (!selected.external &&
+                                  !busy &&
+                                  !!promptProgress) ||
+                                (selected.external && !selected.queueEnabled) ||
+                                !text.trim()
+                              }
+                            >
+                              {selected.external
+                                ? t('加入队列')
+                                : busy || selected.promptQueue?.length
+                                  ? t('排队消息')
+                                  : t('发送')}
+                            </button>
+                          }
+                          <ContextUsage usage={selected.contextUsage} />
+                          <AutoApproval
+                            key={`${host}:${selected.id}`}
+                            enabled={selected.autoApproval}
+                            ready={
+                              ready &&
+                              online &&
+                              (!selected.external ||
+                                !!selected.approvalForwarding ||
+                                selected.autoApproval === true)
+                            }
+                            onChange={setAutoApproval}
+                          />
+                          <small
+                            className={
+                              selected.external
+                                ? 'composer-external-help'
+                                : 'composer-help'
+                            }
+                          >
+                            {selected.external &&
+                              (selected.queueEnabled
+                                ? selected.approvalForwarding
+                                  ? t(
+                                      '外部会话：已入队不代表已执行；可在此审批命令与文件操作，执行沿用原客户端策略。 ',
+                                    )
+                                  : t(
+                                      '外部会话：已入队不代表已执行；当前审批仍需原客户端处理。 ',
+                                    )
+                                : t(
+                                    '只读同步；Agent 配置 externalSessions.allowQueue=true 且使用 workspace-write 后可加入队列。 ',
+                                  ))}
+                            {matchMedia('(pointer: coarse)').matches
+                              ? t('Enter 换行，点击发送提交')
+                              : t('Enter 发送 · Shift+Enter 换行')}
+                            {text.length > 60000
+                              ? t(' · 剩余 {0} 字符', 64000 - text.length)
+                              : ''}
+                          </small>
+                          {!ready && <small role="status">{t(status)}</small>}
+                        </form>
                       )}
                     </>
                   ) : (

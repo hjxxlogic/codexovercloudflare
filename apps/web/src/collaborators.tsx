@@ -49,6 +49,12 @@ function LevelSelect({
   );
 }
 
+async function readGrants(path: string): Promise<Grant[]> {
+  const rows = await api(path);
+  if (!Array.isArray(rows)) throw new Error('无法读取 MCP 协作者列表。');
+  return rows;
+}
+
 export function Collaborators({
   host,
   projects,
@@ -99,8 +105,8 @@ export function Collaborators({
     if (!open) return;
     let active = true;
     setLoaded(false);
-    api(path)
-      .then((rows: Grant[]) => {
+    readGrants(path)
+      .then((rows) => {
         if (active) {
           setLoaded(true);
           setGrants(rows);
@@ -169,7 +175,7 @@ export function Collaborators({
       ...grant,
       operation: remove ? 'remove' : 'save',
     });
-    const rows: Grant[] = await api(path);
+    const rows = await readGrants(path);
     setGrants(rows);
     setGrant(remove ? rows[0] || empty() : result);
     localStorage.setItem('coc-mcp-grants', crypto.randomUUID());

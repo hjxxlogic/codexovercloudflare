@@ -9,6 +9,12 @@ const actions = {
   read: '读取此会话的历史和审批状态',
   write: '读取此会话并发送消息',
 };
+async function readAccess(path: string, signal?: AbortSignal): Promise<Row[]> {
+  const rows = await api(path, undefined, signal);
+  if (!Array.isArray(rows)) throw new Error('无法读取 MCP 访问请求列表。');
+  return rows;
+}
+
 export function McpAccess({
   host,
   request,
@@ -33,11 +39,7 @@ export function McpAccess({
     async function refresh() {
       try {
         if (!document.hidden) {
-          const result = (await api(
-            path,
-            undefined,
-            controller.signal,
-          )) as Row[];
+          const result = await readAccess(path, controller.signal);
           if (!controller.signal.aborted) {
             setRows(result);
             setLoaded(true);
@@ -62,7 +64,7 @@ export function McpAccess({
       await api(path, { id: row.id, grantId: row.grantId, decision });
       localStorage.setItem('coc-mcp-grants', crypto.randomUUID());
       window.dispatchEvent(new Event('coc-mcp-grants'));
-      setRows(await api(path));
+      setRows(await readAccess(path));
       setMessage(
         decision === 'deny'
           ? '已拒绝请求'
