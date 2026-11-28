@@ -49,3 +49,7 @@ ubuntu 用户报告启动页短暂显示 “The editor failed to load”，随�
 ubuntu 和 x0–x9 的 11 个运行中 Agent 均核对为上述提交的 0.6.27，安装包 SHA-256 为 `45145329774ebefd68ab522b936712cca1806ec18d19d4900709d62a6f1bae44`。安装时检查了 Agent 空闲状态并备份二进制。x0–x4 首次未在验证窗口内完成握手，脚本回滚，重试后全部通过。逐账号通过私有 socket 请求 `/ide/<Agent ID>/` 均获得包含对应路径前缀的真实工作台 HTML。
 
 线上仅持 Access 入场凭据访问主站 IDE 路径得到 HTTP 403 `ACCESS_USER_REQUIRED`。本版个人登录后的双身份隔离和编辑保存由本地 Chromium 验证，生产验证未使用个人登录会话。
+
+### IDE 能力刷新修复
+
+生产 Worker 从提交 `62914ed97ce7a74fde58600f5ef52e5736596fb7` 本地发布，按要求跳过 Actions。Cloudflare 版本 `b247906b-7415-47d4-9430-6324fe8bb005`，Worker 模块 `sha256:279ec19a8c84ddfa83531dc761a30f08f5393eb7b02544e60d016c13e3783b10`，主站健康检查和公开资源校验通过。495 项 Vitest 通过，包括旧连接恢复及真正不支持 IDE 转发的 Agent。使用 ubuntu、x0–x9 各自凭据查询生产 Relay，11 个在线连接均返回 `vscodeWeb=true`、`ideRelay=true`。本次生产复核覆盖启动时的能力判断，未使用个人浏览器会话。
