@@ -374,3 +374,5 @@ MCP SDK、Chromium、workerd 和原版 0.6.27 Agent 的端到端回归覆盖预�
 ### 0.6.30 CW 输入框回归
 
 普通与共享会话共用原 CW 输入组件。Chromium 端到端测试验证了共享会话模型列表与选取、自动批准开关、桌面发送和换行、390 像素触屏视口的回车换行和发送按钮可见性。测试通过真实 Worker 协议连接未修改的 0.6.27 Agent，使用模拟 Codex 完成人和 MCP 在同一会话中的发言及审批。
+
+2026-11-28 已将 0.6.30 部署到 `r.xlogic.cc`，源码提交 `0310cc110d0548afc993c27de3bfc2929e145f9c`，Worker 版本 `570a017c-d44a-4365-ba22-5bb78cf74c7c`，模块摘要 `sha256:a6b25f28fa24e20b3b835b89ba239726fbc3c1d9cfd6a7bd55fb1936897a5907`。按要求使用本地构建跳过 GitHub Actions。已核对生产健康状态及静态资源，496 项 Vitest 通过。
