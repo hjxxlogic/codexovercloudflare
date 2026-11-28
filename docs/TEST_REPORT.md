@@ -382,3 +382,5 @@ MCP SDK、Chromium、workerd 和原版 0.6.27 Agent 的端到端回归覆盖预�
 `tests/helpers/mcp-collaboration.ts` 使用 Chromium、MCP SDK 和原版 0.6.27 Agent，构造超过首屏和单页容量的对话。测试核对分页后首条消息的位置、协作者发言后的阅读位置及「返回最新内容」后新回复的实际可见性。共享队列和审批通过 CW 原有面板操作。
 
 普通 CW 导航回归还检出了 MCP 侧栏收到非列表响应时会导致整个页面报错的问题。已在 MCP 列表读取处校验响应，普通会话的桌面及手机导航测试通过。
+
+2026-11-28 将源码提交 `e60cf65792ee4d14b70d2514d3b0835fa8838764` 的 Worker 和网页部署至 `r.xlogic.cc`，按要求跳过 GitHub Actions。Cloudflare 版本为 `87876695-9da4-415e-a245-7147da6ef65f`，Worker 模块摘要为 `sha256:e25f67da394e5b61a7b524ee5273d7b130883b30522de70a86804963037f6a8b`。线上健康接口报告 0.6.31，发布脚本核对了静态资源，另行核对了 MCP 的 401 挑战和 OAuth 发现。496 项 Vitest、类型检查、项目源码 ESLint、普通 CW 导航与交互、共享会话端到端回归通过。全仓 ESLint 在既有 `.codex/pstack` 脚本中报告 8 项错误，全仓格式检查另有两处既有差异。
