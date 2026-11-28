@@ -360,3 +360,7 @@ TypeScript、变更文件 ESLint、网页生产构建和 Worker dry-run 通过�
 ## Worker MCP 协作回归
 
 `tests/opaque-e2e.ts` 使用本地 workerd、未修改的 0.6.27 Agent、模拟 Codex、MCP SDK 和 Chromium 覆盖发现、注册、同意、PKCE、刷新令牌，以及共享写入、关闭网页后的操作和返回网页审批。测试还覆盖重复提交、独立的新建权限、会话例外、降权与撤销。
+
+2026-11-28 发布 Worker / Web 0.6.28 至 `r.xlogic.cc`。源码提交 `cafc3331f723f663760fdc6d27b9de3540858619`，Worker 部署版本 `391c8460-c7c8-49f4-b6ad-7b2b5fa8fcd3`，模块摘要 `sha256:d6f32df8e13f3c4e390cdbfb01cc6f0232aa7ba08bc2b362816b92555ef96b07`。按要求从本地构建，跳过 GitHub Actions。发布脚本核对线上健康状态、网页与下载清单，保留原生下载包。
+
+生产匿名探测得到带资源元数据的 401、正确的 OAuth 发现文档和受 Access 保护的授权页。真实 Codex CLI 完成生产动态注册并生成该站点的 S256 授权链接。完整同意、令牌交换及会话写入在隔离端到端测试完成。没有使用 ChatGPT 托管账号进行生产授权。
