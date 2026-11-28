@@ -368,3 +368,5 @@ TypeScript、变更文件 ESLint、网页生产构建和 Worker dry-run 通过�
 ### 0.6.29 访问时授权
 
 MCP SDK、Chromium、workerd 和原版 0.6.27 Agent 的端到端回归覆盖预授权和无预设权限连接、同一请求的确认链接去重、通过 CW 临时允许项目目录、永久允许读取一个会话、拒绝该会话的写入以及撤销单项权限。独立时钟测试覆盖 15 分钟到期、过期链接、授权代次隔离与永久允许。
+
+2026-11-28 在 `r.xlogic.cc` 发布 0.6.29。功能提交 `6fd6f882b840996ecf7df8aac92f93e519a60d13`，Worker 版本 `b5e6e73d-7d70-423c-b3e9-7a20e41b6709`，模块摘要 `sha256:84fab9f6aa51d3f455ae51d65a566eac759a6cde2800c99a563c623556eb223d`。按要求跳过 GitHub Actions，从本地构建 Worker 和网页。线上健康检查、静态资源比对、MCP 认证挑战和 OAuth 发现通过。496 项 Vitest 以及本地浏览器端到端流程通过。
