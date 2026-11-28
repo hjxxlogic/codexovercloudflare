@@ -228,6 +228,7 @@ export default {
             'status',
             'send_message',
             'answer_approval',
+            'composer',
             'read_updates',
           ].includes(input.name)
         )

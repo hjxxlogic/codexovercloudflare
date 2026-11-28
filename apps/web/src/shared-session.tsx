@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { SessionComposer } from './session-composer.tsx';
+import { t } from './i18n.ts';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { ConversationView, type ContentChunk } from './conversation.tsx';
-import type { Session } from '../../../packages/protocol/src/index.ts';
+import type {
+  Session,
+  Event as SessionEvent,
+} from '../../../packages/protocol/src/index.ts';
 export function useSharedSession(host: string, session?: Session) {
   const [active, setActive] = useState('');
   const id = session?.id,
@@ -39,17 +44,53 @@ export function useSharedSession(host: string, session?: Session) {
   }, [host, id, project, session?.mode, session?.external]);
   return !!id && active === id;
 }
+export function sharedComposerCommand(
+  host: string,
+  sessionId: string,
+  command: Record<string, unknown>,
+) {
+  return api('/hosts/' + host + '/shared-session', {
+    name: 'composer',
+    args: { sessionId, command },
+  });
+}
 export function SharedConversation({
   host,
   session,
+  online,
+  text,
+  selectedModel,
+  draftReady,
+  onChange,
+  openModels,
+  onSnapshot,
+  onSent,
 }: {
   host: string;
   session: Session;
+  online: boolean;
+  text: string;
+  selectedModel: string;
+  draftReady: boolean;
+  onChange: (value: string) => void;
+  openModels: () => void;
+  onSnapshot: (session: Session) => void;
+  onSent: (text: string) => void;
 }) {
-  const [snapshot, setSnapshot] = useState<any>(),
-    [text, setText] = useState(''),
+  const [snapshot, setSnapshot] = useState<{
+      session: Session;
+      history: {
+        events: SessionEvent[];
+      };
+      approvals: any[];
+    }>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const sending = useRef(false);
+  const mounted = useRef(false);
+  const original = useRef<
+    { text: string; model: string; id: string } | undefined
+  >(undefined);
   const [chunks, setChunks] = useState<Record<number, ContentChunk>>({});
   const [reading, setReading] = useState<Record<number, boolean>>({});
   async function readContent(seq: number, offset: number, revision: number) {
@@ -76,20 +117,24 @@ export function SharedConversation({
       setReading((r) => ({ ...r, [seq]: false }));
     }
   }
-  const [draftRequest, setDraftRequest] = useState(() => crypto.randomUUID());
+
   useEffect(() => {
+    mounted.current = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        if (!document.hidden)
-          setSnapshot(
-            await api(
-              '/sessions/' + session.id + '/snapshot?historyVersion=2',
-              undefined,
-              controller.signal,
-            ),
+        if (!document.hidden) {
+          const data = await api(
+            '/sessions/' + session.id + '/snapshot?historyVersion=2',
+            undefined,
+            controller.signal,
           );
+          if (!controller.signal.aborted) {
+            setSnapshot(data);
+            onSnapshot(data.session);
+          }
+        }
       } catch (e) {
         if (!controller.signal.aborted) setError(String(e));
       } finally {
@@ -98,11 +143,14 @@ export function SharedConversation({
     }
     void refresh();
     return () => {
+      mounted.current = false;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [session.id]);
+  }, [session.id, onSnapshot]);
   async function act(name: string, args: Record<string, unknown>) {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError('');
     try {
@@ -110,16 +158,43 @@ export function SharedConversation({
         name,
         args: { sessionId: session.id, ...args },
       });
-      if (name === 'send_message') {
-        setText('');
-        setDraftRequest(crypto.randomUUID());
+      if (mounted.current && name === 'send_message') {
+        onSent(String(args.text));
+        original.current = undefined;
       }
     } catch (e) {
-      setError(String(e));
+      if (mounted.current) setError(String(e));
     } finally {
-      setBusy(false);
+      sending.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
+  const live = snapshot?.session ?? session;
+  const ready = online && !!snapshot && live.state === 'ready';
+  function submit() {
+    if (text.trim() === '/model') {
+      openModels();
+      onChange('');
+      return;
+    }
+    if (!ready || busy || !text.trim()) return;
+    if (
+      original.current?.text !== text ||
+      original.current?.model !== selectedModel
+    ) {
+      original.current = {
+        text,
+        model: selectedModel,
+        id: crypto.randomUUID(),
+      };
+    }
+    void act('send_message', {
+      text,
+      requestId: original.current.id,
+      ...(selectedModel ? { model: selectedModel } : {}),
+    });
+  }
+
   return (
     <>
       <div className="messages" role="log">
@@ -156,26 +231,47 @@ export function SharedConversation({
         </div>
       ))}
       {error && <p role="alert">{error}</p>}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim() && !busy)
-            void act('send_message', { text, requestId: draftRequest });
+      <SessionComposer
+        selected={live}
+        text={text}
+        selectedModel={selectedModel}
+        ready={ready}
+        online={online}
+        busy={live.running}
+        pending={busy}
+        status={online ? t('正在连接') : t('服务器离线 · 只读缓存')}
+        draftReady={draftReady}
+        sendDisabled={!ready || busy}
+        onChange={onChange}
+        onSubmit={submit}
+        openModels={openModels}
+        onInterrupt={() => {
+          if (!live.activeTask) {
+            setError(t('尚未取得任务身份，请刷新状态后再停止。'));
+            return;
+          }
+          void act('composer', {
+            command: {
+              action: 'interrupt',
+              requestId: crypto.randomUUID(),
+              target: live.activeTask,
+            },
+          });
         }}
-      >
-        <label>
-          任务内容
-          <textarea
-            aria-label="任务内容"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setDraftRequest(crypto.randomUUID());
-            }}
-          />
-        </label>
-        <button disabled={busy || !text.trim()}>发送</button>
-      </form>
+        setAutoApproval={async (enabled) => {
+          const result = await sharedComposerCommand(host, session.id, {
+            action: 'autoApproval',
+            requestId: crypto.randomUUID(),
+            enabled,
+          });
+          if (result.autoApproval !== enabled)
+            throw Error(t('自动批准设置未确认，请重新连接核对。'));
+          setSnapshot(
+            (s) =>
+              s && { ...s, session: { ...s.session, autoApproval: enabled } },
+          );
+        }}
+      />
     </>
   );
 }

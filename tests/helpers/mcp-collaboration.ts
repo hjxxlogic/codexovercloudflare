@@ -193,8 +193,46 @@ export async function checkCollaboration(
       await tool('send_message', args),
     );
     await page.getByText('echo: MCP shared message', { exact: true }).waitFor();
-    await page.getByLabel('任务内容').fill('human shared message');
-    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const composer = page.locator('form.composer');
+    const input = composer.getByRole('textbox', { name: '任务内容' });
+    await expect(composer.getByLabel(/Context 剩余/)).toBeVisible();
+    await expect(input).toHaveAttribute('maxlength', '64000');
+    const policy = composer.getByRole('checkbox', { name: '自动批准当前会话' });
+    await policy.click();
+    await expect(policy).toBeChecked();
+    await policy.click();
+    await expect(policy).not.toBeChecked();
+    await composer.getByRole('button', { name: '选择模型' }).click();
+    await page.getByRole('button', { name: /Test alternative/ }).click();
+    await expect(
+      composer.getByRole('button', { name: 'test-model-alt' }),
+    ).toBeVisible();
+    const desktop = page.viewportSize()!;
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await expect
+        .poll(() =>
+          page.evaluate(() => matchMedia('(pointer: coarse)').matches),
+        )
+        .toBe(true);
+      await input.fill('mobile draft');
+      await input.press('Enter');
+      await expect(input).toHaveValue('mobile draft\n');
+      await expect(composer.locator('.composer-send')).toBeInViewport();
+    } finally {
+      await touch.send('Emulation.setTouchEmulationEnabled', {
+        enabled: false,
+      });
+      await touch.detach();
+      await page.setViewportSize(desktop);
+    }
+    await input.fill('line one');
+    await input.press('Shift+Enter');
+    await expect(input).toHaveValue('line one\n');
+    await input.fill('human shared message');
+    await input.press('Enter');
     await page
       .getByText('echo: human shared message', { exact: true })
       .waitFor();

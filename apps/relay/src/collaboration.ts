@@ -1,3 +1,7 @@
+import {
+  webCommandSchema,
+  modelIdSchema,
+} from '../../../packages/protocol/src/index.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
 import {
@@ -296,6 +300,16 @@ export class CollaborationDO extends DurableObject<Env> {
         };
       }
       if (permission !== 'write') return ask({ ...scope, action: 'write' });
+      if (path === '/human' && !grant && name === 'composer') {
+        const command = webCommandSchema.parse(args.command);
+        if (
+          command.action !== 'models' &&
+          command.action !== 'interrupt' &&
+          command.action !== 'autoApproval'
+        )
+          return denied();
+        return await submitCommand(channel, store, sid, 'human', command);
+      }
       const humanApproval = name === 'answer_approval' && !grant;
       if (!humanApproval && !['start_session', 'send_message'].includes(name))
         denied();
@@ -321,9 +335,17 @@ export class CollaborationDO extends DurableObject<Env> {
             allow: z.boolean().parse(args.allow),
           }
         : {
-            action: s.running ? 'enqueue' : 'prompt',
+            action: s.running || s.promptQueue?.length ? 'enqueue' : 'prompt',
             requestId,
-            text: z.string().trim().min(1).max(32000).parse(args.text),
+            text: z
+              .string()
+              .trim()
+              .min(1)
+              .max(grant ? 32000 : 64000)
+              .parse(args.text),
+            ...(!grant && args.model
+              ? { model: modelIdSchema.parse(args.model) }
+              : {}),
           };
       const k = 'command:' + requestId;
       const prior = await store.get<{
@@ -334,12 +356,13 @@ export class CollaborationDO extends DurableObject<Env> {
       const signature = await digest(
         JSON.stringify([
           name,
-          command.text,
+          'text' in command ? command.text : undefined,
           command.approvalId,
           command.runtimeId,
           command.approvalVersion,
           command.allow,
           instance,
+          ...('model' in command && command.model ? [command.model] : []),
         ]),
       );
       if (prior && prior.signature !== signature)

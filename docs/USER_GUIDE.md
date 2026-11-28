@@ -947,4 +947,6 @@ Agent、CLI、网页和 Worker 需要配套升级。保留原 relayUrl、配置�
 
 `list_projects` 返回授权项目和主机的 `instance`。`list_sessions` 支持按项目分页。`start_session` 支持可选首条消息。`send_message` 在运行中将消息排队。写请求使用唯一 `requestId`，遇到响应中断时用相同参数重试。`read_updates` 返回会话历史和等待审批状态，可按事件序号增量读取。使用 `read_content` 和返回的 `nextOffset` 分块读取长正文。
 
+共享会话沿用普通 CW 的输入框，支持草稿、选择模型、排队发送和停止本轮。桌面按 Enter 发送、Shift + Enter 换行；触屏按 Enter 换行，点发送按钮提交。
+
 授予交互权限后，CW 和 MCP 通过 Worker 向同一普通网页会话发言。关闭网页后，MCP 在原主机在线、会话仍可用且授权有效期间可以继续提交。审批仍由用户在共享会话中查看具体请求并允许或拒绝。CoC 的主机撤权、会话保留时间和 Codex 审批策略继续生效。共享会话的消息与结果对 Worker 可见。

@@ -101,6 +101,12 @@ export async function submitCommand(
           const frame = packet.frame;
           if (frame?.error)
             throw new AppError(frame.error.code, frame.error.message, 409);
+          if (
+            command.action === 'models' &&
+            frame?.type === 'ack' &&
+            frame.requestId === command.requestId
+          )
+            finish(frame);
           if (frame?.type === 'attached')
             await delivery.connect(send, {
               control: frame.control,
@@ -114,7 +120,8 @@ export async function submitCommand(
             await delivery.receive(frame);
             if (delivery.ready && !submitted) {
               submitted = true;
-              if (!(await delivery.replayResult(command.requestId)))
+              if (command.action === 'models') send(command);
+              else if (!(await delivery.replayResult(command.requestId)))
                 await delivery.submit(command);
             }
           }

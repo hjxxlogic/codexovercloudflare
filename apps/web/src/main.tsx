@@ -1,5 +1,9 @@
 import { McpAccess } from './mcp-access.tsx';
-import { SharedConversation, useSharedSession } from './shared-session.tsx';
+import {
+  SharedConversation,
+  sharedComposerCommand,
+  useSharedSession,
+} from './shared-session.tsx';
 import { Collaborators } from './collaborators.tsx';
 import './zod-config.ts';
 import { SessionTabs, type SessionPaneProps } from './session-tabs.tsx';
@@ -9,7 +13,7 @@ import {
   EmailSelfServiceSettings,
 } from './email-self-service.tsx';
 import { PromptQueue } from './prompt-queue.tsx';
-import { ContextUsage, contextUsageFromEvent } from './context-usage.tsx';
+import { contextUsageFromEvent } from './context-usage.tsx';
 import {
   SessionNavigation,
   SessionHeading,
@@ -98,7 +102,7 @@ import {
   type DeviceCredential,
 } from './authorized-devices.tsx';
 import { FilePreview } from './file-preview.tsx';
-import { AutoApproval } from './auto-approval.tsx';
+import { SessionComposer } from './session-composer.tsx';
 import { AgentUpdates } from './agent-updates.tsx';
 import { RemoteConfiguration } from './remote-configuration.tsx';
 import { AgentVersions } from './agent-versions.tsx';
@@ -1166,7 +1170,43 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     setSelectedModel('');
     pendingCommand.current = undefined;
     followMessages.current = true;
-    if (!selected || sharedSession || reviewingAccess) return;
+    if (!selected || reviewingAccess) return;
+    if (sharedSession) {
+      let active = true;
+      let cache: HistoryCache | undefined;
+      const signal = new AbortController();
+      setPending(false);
+      setBusy(selected.running);
+      void (async () => {
+        const { identity } = await api(
+          '/client/identity?hostId=' + encodeURIComponent(host),
+          undefined,
+          signal.signal,
+        );
+        if (!active) return;
+        cache = new HistoryCache(
+          JSON.stringify([location.origin, identity, host, selected.id]),
+        );
+        localHistory.current = cache;
+        const [draft, model] = await Promise.all([
+          cache.record('draft'),
+          cache.record('model'),
+        ]);
+        if (!active) return;
+        setText((current) => current || draft || '');
+        const restored = modelIdSchema.safeParse(model);
+        if (restored.success) setSelectedModel(restored.data);
+        setDraftReady(true);
+      })().catch((e) => {
+        if (active) report(e);
+      });
+      return () => {
+        active = false;
+        signal.abort();
+        localHistory.current = null;
+        cache?.close();
+      };
+    }
     let disposed = false,
       timer: ReturnType<typeof setTimeout>,
       handshake: ReturnType<typeof setTimeout>,
@@ -2490,6 +2530,12 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
   ]);
   const loadModels = useCallback(
     (cursor?: string): Promise<ModelPage> => {
+      if (sharedSession && selected && online)
+        return sharedComposerCommand(host, selected.id, {
+          action: 'models',
+          requestId: crypto.randomUUID(),
+          cursor,
+        }).then((page) => modelPageSchema.parse(page));
       const ws = socket.current;
       if (!ready || !online || ws?.readyState !== WebSocket.OPEN)
         return Promise.reject(new Error(t('请先连接会话。')));
@@ -2517,7 +2563,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
         }
       });
     },
-    [ready, online, selected?.id, selected?.external],
+    [ready, online, selected?.id, selected?.external, sharedSession, host],
   );
   const setAutoApproval = (enabled: boolean): Promise<void> => {
     const ws = socket.current;
@@ -2546,6 +2592,15 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       }
     });
   };
+  const changeDraft = (value: string) => {
+    setText(value);
+    void localHistory.current?.saveDraft(value).catch(report);
+  };
+  const sharedSnapshot = useCallback((s: Session) => {
+    setReady(s.state === 'ready');
+    setBusy(s.running);
+    setStatus(s.state === 'ready' ? '已连接' : '只读');
+  }, []);
   const openModels = () => {
     if (selected?.external) {
       setError('外部会话请在原客户端切换模型。');
@@ -4357,6 +4412,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                 operations: operations.current,
                 enabled:
                   !!selected &&
+                  !sharedSession &&
                   ready &&
                   online &&
                   !projectReadOnly &&
@@ -4479,6 +4535,20 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                       key={selected.id}
                       host={host}
                       session={selected}
+                      online={online}
+                      text={text}
+                      selectedModel={selectedModel}
+                      draftReady={draftReady}
+                      onChange={changeDraft}
+                      openModels={openModels}
+                      onSnapshot={sharedSnapshot}
+                      onSent={(sent) => {
+                        setText((current) => (current === sent ? '' : current));
+                        if (draft.current === sent)
+                          void localHistory.current
+                            ?.saveDraft('')
+                            .catch(report);
+                      }}
                     />
                   ) : selected ? (
                     <>
@@ -4711,10 +4781,29 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                             )}
                         </div>
                       ) : (
-                        <form
-                          className="composer"
-                          onSubmit={(e) => {
-                            e.preventDefault();
+                        <SessionComposer
+                          selected={selected}
+                          text={text}
+                          selectedModel={selectedModel}
+                          ready={ready}
+                          online={online}
+                          busy={busy}
+                          pending={pending}
+                          status={status}
+                          draftReady={draftReady}
+                          sendDisabled={
+                            !ready ||
+                            !online ||
+                            pending ||
+                            !!unconfirmed ||
+                            (!selected.external && !busy && !!promptProgress) ||
+                            (!!selected.external && !selected.queueEnabled)
+                          }
+                          openModels={openModels}
+                          onInterrupt={() => send({ action: 'interrupt' })}
+                          setAutoApproval={setAutoApproval}
+                          onChange={changeDraft}
+                          onSubmit={() => {
                             if (text.trim() === '/model') {
                               openModels();
                               if (!selected.external) {
@@ -4746,141 +4835,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                               });
                             }
                           }}
-                        >
-                          <label>
-                            <span className="composer-label">
-                              {t('任务内容')}
-                            </span>
-                            <textarea
-                              aria-label={t('任务内容')}
-                              value={text}
-                              onKeyDown={(e) => {
-                                if (
-                                  e.key === 'Enter' &&
-                                  !e.shiftKey &&
-                                  !e.nativeEvent.isComposing &&
-                                  !matchMedia('(pointer: coarse)').matches
-                                ) {
-                                  e.preventDefault();
-                                  e.currentTarget.form?.requestSubmit();
-                                }
-                              }}
-                              onChange={(e) => {
-                                setText(e.target.value);
-                                void localHistory.current
-                                  ?.saveDraft(e.target.value)
-                                  .catch(report);
-                              }}
-                              maxLength={64000}
-                              title={t('Enter 发送，Shift + Enter 换行')}
-                              disabled={
-                                !draftReady ||
-                                (selected.external && !selected.queueEnabled)
-                              }
-                              placeholder={
-                                selected.external
-                                  ? t('加入原客户端队列…')
-                                  : busy
-                                    ? t('输入消息，当前轮结束后自动执行…')
-                                    : t('发送消息给 Codex…')
-                              }
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="model-toggle"
-                            onClick={openModels}
-                          >
-                            <Icon name="activity" size={15} />
-                            <span>{selectedModel || t('选择模型')}</span>
-                          </button>
-                          {busy && !selected.external && (
-                            <button
-                              type="button"
-                              disabled={!ready || !online || pending}
-                              onClick={() => send({ action: 'interrupt' })}
-                            >
-                              {t('停止本轮')}
-                            </button>
-                          )}
-                          {
-                            <button
-                              type="submit"
-                              className="composer-send"
-                              aria-label={
-                                selected.external
-                                  ? t('加入队列')
-                                  : busy || selected.promptQueue?.length
-                                    ? t('排队消息')
-                                    : t('发送')
-                              }
-                              title={
-                                selected.external
-                                  ? t('加入队列')
-                                  : busy || selected.promptQueue?.length
-                                    ? t('排队消息')
-                                    : t('发送')
-                              }
-                              disabled={
-                                !ready ||
-                                !online ||
-                                pending ||
-                                !!unconfirmed ||
-                                (!selected.external &&
-                                  !busy &&
-                                  !!promptProgress) ||
-                                (selected.external && !selected.queueEnabled) ||
-                                !text.trim()
-                              }
-                            >
-                              {selected.external
-                                ? t('加入队列')
-                                : busy || selected.promptQueue?.length
-                                  ? t('排队消息')
-                                  : t('发送')}
-                            </button>
-                          }
-                          <ContextUsage usage={selected.contextUsage} />
-                          <AutoApproval
-                            key={`${host}:${selected.id}`}
-                            enabled={selected.autoApproval}
-                            ready={
-                              ready &&
-                              online &&
-                              (!selected.external ||
-                                !!selected.approvalForwarding ||
-                                selected.autoApproval === true)
-                            }
-                            onChange={setAutoApproval}
-                          />
-                          <small
-                            className={
-                              selected.external
-                                ? 'composer-external-help'
-                                : 'composer-help'
-                            }
-                          >
-                            {selected.external &&
-                              (selected.queueEnabled
-                                ? selected.approvalForwarding
-                                  ? t(
-                                      '外部会话：已入队不代表已执行；可在此审批命令与文件操作，执行沿用原客户端策略。 ',
-                                    )
-                                  : t(
-                                      '外部会话：已入队不代表已执行；当前审批仍需原客户端处理。 ',
-                                    )
-                                : t(
-                                    '只读同步；Agent 配置 externalSessions.allowQueue=true 且使用 workspace-write 后可加入队列。 ',
-                                  ))}
-                            {matchMedia('(pointer: coarse)').matches
-                              ? t('Enter 换行，点击发送提交')
-                              : t('Enter 发送 · Shift+Enter 换行')}
-                            {text.length > 60000
-                              ? t(' · 剩余 {0} 字符', 64000 - text.length)
-                              : ''}
-                          </small>
-                          {!ready && <small role="status">{t(status)}</small>}
-                        </form>
+                        />
                       )}
                     </>
                   ) : (
