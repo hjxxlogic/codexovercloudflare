@@ -1321,7 +1321,11 @@ export class RegistryCore {
             (previous && previous.generation !== auth.ideGeneration) ||
             (auth.apiKeyId && !(await tx.get('apiKey:' + auth.apiKeyId)))
           )
-            throw new AppError('FORBIDDEN', 'CW login for this Agent required', 403);
+            throw new AppError(
+              'FORBIDDEN',
+              'CW login for this Agent required',
+              403,
+            );
           await validateEmailAuth(tx, this.env, auth);
           if (op === 'ideSession') return { expires: previous.expires };
           if (previous) await tx.delete(key);

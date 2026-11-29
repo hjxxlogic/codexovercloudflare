@@ -724,13 +724,11 @@ it.each([true, false])(
     });
     h.restore();
     const start = () =>
-      h
-        .relay()
-        .fetch(
-          new Request('https://internal/ide-start', {
-            headers: { 'x-ide-ticket': 'test-ticket' },
-          }),
-        );
+      h.relay().fetch(
+        new Request('https://internal/ide-start', {
+          headers: { 'x-ide-ticket': 'test-ticket' },
+        }),
+      );
     const launches = Promise.all([start(), start()]);
     await vi.waitFor(() => expect(h.frames()).toHaveLength(1));
     expect(h.frames()[0].type).toBe('channel-welcome');

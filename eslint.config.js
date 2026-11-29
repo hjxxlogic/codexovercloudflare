@@ -9,6 +9,7 @@ export default ts.config(
       'build-*/**',
       '.wrangler/**',
       '.local/**',
+      '.codex/pstack/**',
     ],
   },
   js.configs.recommended,
