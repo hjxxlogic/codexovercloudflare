@@ -307,7 +307,9 @@ def main():
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument('--ssh', help='SSH alias or user@host')
     target.add_argument('--local', action='store_true', help='Deploy the current user service on this machine without SSH')
-    parser.add_argument('--binary', required=True, help='Absolute path of the existing remote Agent')
+    parser.add_argument('--binary', required=True, help='Absolute Agent binary path')
+    parser.add_argument('--first-install', action='store_true',
+                        help='Install a CI binary at a new path before Agent login and user service setup')
     parser.add_argument('--client-binary', type=pathlib.Path,
                         help='Also install the paired CLI at this existing local path (CI/local only)')
     parser.add_argument('--service', default='coc-agent.service', help='Existing systemd user service')
@@ -321,6 +323,9 @@ def main():
     args = parser.parse_args()
     if args.client_binary and (not args.local or not args.client_binary.is_absolute()):
         parser.error('--client-binary requires --local and an absolute path')
+    if args.first_install and (args.local_build or args.client_binary or args.recover_stopped_evidence
+                               or args.allow_restart_active):
+        parser.error('--first-install requires a CI Agent artifact and an unused target')
     if args.allow_uncommitted and not args.local_build:
         parser.error('--allow-uncommitted requires --local-build')
     if args.local_build and (not args.local or args.push or args.run_id):
@@ -378,7 +383,7 @@ def main():
         (output / 'deployment.json').write_text(json.dumps(evidence, indent=2) + '\n')
 
     save()
-    status = remote(args.ssh, 'status', args)
+    status = remote(args.ssh, 'first-status' if args.first_install else 'status', args)
     evidence['before'] = status
     save()
     log(('Verified local build (CI skipped by explicit request). Target: ' if args.local_build else
@@ -387,17 +392,19 @@ def main():
         log('Prepared only; use --apply to install. Evidence: ' + str(output / 'deployment.json'))
         return
     deadline = time.monotonic() + args.idle_timeout
-    while not status['idle'] and not args.allow_restart_active:
+    while not args.first_install and not status['idle'] and not args.allow_restart_active:
         if time.monotonic() >= deadline:
             raise RuntimeError('Agent still has active or unconfirmed work; nothing installed')
         log('Waiting for Agent sessions/readers/requests to finish; no restart performed')
         time.sleep(20)
         status = remote(args.ssh, 'status', args)
     candidate = args.binary + '.candidate-' + args.commit[:12] + '-' + uuid.uuid4().hex[:8]
-    stage_candidate(args, binary, candidate)
-    log('Installing verified candidate; checking the new service for ' + str(args.verify_seconds) + ' seconds')
+    if not args.first_install:
+        log('Installing verified candidate; checking the new service for ' + str(args.verify_seconds) + ' seconds')
     try:
-        evidence['installation'] = remote(args.ssh, 'install', args, candidate, binary_hash, manifest['sourceDigest'])
+        stage_candidate(args, binary, candidate)
+        evidence['installation'] = remote(args.ssh, 'first-install' if args.first_install else 'install',
+                                          args, candidate, binary_hash, manifest['sourceDigest'])
         evidence['applied'] = True
         if args.client_binary:
             if args.local_build:
@@ -410,7 +417,9 @@ def main():
         raise
     finally:
         save()
-    log('Deployment verified. Evidence: ' + str(output / 'deployment.json'))
+    if args.first_install:
+        log('Verified binary installed. Complete Agent login and user service setup separately.')
+    log('Evidence: ' + str(output / 'deployment.json'))
 
 
 if __name__ == '__main__':

@@ -252,7 +252,7 @@ CC 的目录路径必须是目标机器的绝对路径；本机 Agent 命令允�
 
 CoC 隔离实例授权，文件系统隔离由操作系统保证。不需要额外配置 allowedRoots；浏览和创建目录以目标 Agent 的系统用户身份执行，平台管理员也不能绕过系统权限。不同 Agent 访问同一个共享目录时没有跨实例执行锁。现有会话沙箱、审批和项目文件访问限制继续有效。
 
-每个 `dataDir` 只能运行一个 Agent。先前台确认运行正常，再参考 [systemd 模板](../examples/coc-agent.service) 设置实际运行用户、HOME、Codex PATH 和配置路径。A 只建立出站 WSS，不要将 Codex app-server 直接暴露到公网。
+每个 `dataDir` 只能运行一个 Agent。先前台确认运行正常，再参考 [systemd 模板](../examples/coc-agent.service) 设置实际运行用户、HOME、Codex PATH 和配置路径。使用 systemd 用户服务时，把模板放到 `~/.config/systemd/user/`，去掉 `User=`，将 `WantedBy` 改为 `default.target`，再运行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now coc-agent.service`。需要退出 SSH 后继续运行时，为安装账户启用 systemd linger。首次安装也可由部署人员使用 [CI 制品部署脚本](RELEASE.md#部署-linux-systemd-用户服务-agent) 安装二进制。A 只建立出站 WSS，不要将 Codex app-server 直接暴露到公网。
 
 ### 离线自动唤醒
 

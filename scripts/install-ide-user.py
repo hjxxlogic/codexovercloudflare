@@ -1,4 +1,5 @@
 """Install and verify one user's IDE through deploy-ide-users.py. Run as the target user."""
+import argparse
 import importlib.util
 import json
 import os
@@ -11,9 +12,22 @@ import time
 
 
 def main():
-    stage, bundle = map(Path, sys.argv[1:3])
-    host, digest, commit, source_digest = sys.argv[3:7]
     home = Path.home()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('stage', type=Path)
+    parser.add_argument('bundle', type=Path)
+    parser.add_argument('host')
+    parser.add_argument('digest')
+    parser.add_argument('commit')
+    parser.add_argument('source_digest')
+    parser.add_argument('--installed-agent', type=Path, default=home/'.local/bin/coc-agent',
+                        help='Absolute path of the executable used by coc-agent.service')
+    parser.add_argument('--accept-server-license-terms', action='store_true')
+    args = parser.parse_args()
+    if not args.installed_agent.is_absolute():
+        parser.error('--installed-agent requires an absolute path')
+    stage, bundle = args.stage, args.bundle
+    host, digest, commit, source_digest = args.host, args.digest, args.commit, args.source_digest
     if os.getuid() == 0:
         raise RuntimeError('Installer requires the target unprivileged account')
     def run(*args, **kw):
@@ -41,11 +55,11 @@ def main():
     pin = units/(unit+'.d')/'web-version.conf'
     pin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     settings = '[Service]\nEnvironment=COC_VSCODE_COMMIT=' + web_commit + '\n'
-    if '--accept-server-license-terms' in sys.argv[7:]:
+    if args.accept_server_license_terms:
         settings += 'Environment=COC_VSCODE_ACCEPT_LICENSE=1\n'
     pin.write_text(settings)
     run('systemctl','--user','daemon-reload')
-    binary = home/'.local/bin/coc-agent'
+    binary = args.installed_agent
     spec = importlib.util.spec_from_file_location('deploy_agent', stage/'deploy-agent.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)

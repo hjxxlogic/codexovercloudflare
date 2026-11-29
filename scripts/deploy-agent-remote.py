@@ -83,6 +83,35 @@ def identity(build, args):
         raise RuntimeError('Candidate build identity does not match the requested deployment source')
 
 
+def first_status(binary, name):
+    if binary.exists() or binary.is_symlink():
+        raise RuntimeError('First install requires an unused binary path')
+    if execute(['systemctl', '--user', 'show', name, '--property=LoadState', '--value']) != 'not-found':
+        raise RuntimeError('First install requires an unused user service name')
+    if not binary.parent.is_dir():
+        raise RuntimeError('Create the binary directory before first install')
+    return {'installed': False}
+
+
+def first_install(args):
+    binary = pathlib.Path(args.binary)
+    candidate = pathlib.Path(args.candidate)
+    if (candidate.parent != binary.parent or candidate == binary
+            or candidate.is_symlink() or not candidate.is_file()):
+        raise RuntimeError('First install requires a regular staged file next to the destination')
+    try:
+        first_status(binary, args.service)
+        if hashlib.sha256(candidate.read_bytes()).hexdigest() != args.sha256:
+            raise RuntimeError('Uploaded binary SHA256 mismatch')
+        candidate.chmod(0o700)
+        build = json.loads(execute([str(candidate), '--version']))
+        identity(build, args)
+        os.link(candidate, binary)
+        return {'binary': str(binary), 'build': build, 'sha256': args.sha256}
+    finally:
+        candidate.unlink()
+
+
 def install(args):
     binary = pathlib.Path(args.binary)
     candidate = pathlib.Path(args.candidate)
@@ -160,7 +189,7 @@ def install(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['status', 'install'])
+    parser.add_argument('operation', choices=['status', 'install', 'first-status', 'first-install'])
     for name in ['binary', 'service', 'commit', 'candidate', 'sha256', 'source-digest']:
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--verify-seconds', type=int, required=True)
@@ -171,6 +200,10 @@ def main():
     args = parser.parse_args()
     if args.operation == 'status':
         result = target_status(pathlib.Path(args.binary), args)
+    elif args.operation == 'first-status':
+        result = first_status(pathlib.Path(args.binary), args.service)
+    elif args.operation == 'first-install':
+        result = first_install(args)
     else:
         result = install(args)
     print(json.dumps(result), flush=True)

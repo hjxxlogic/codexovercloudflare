@@ -31,6 +31,31 @@ BUILD = {'commit': COMMIT, 'sourceDigest': DIGEST, 'dirty': False,
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_first_install_verifies_candidate_and_never_replaces_existing_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = pathlib.Path(directory) / 'coc-agent'
+            candidate = binary.with_suffix('.candidate')
+            candidate.write_bytes(b'verified Agent')
+            args = types.SimpleNamespace(binary=str(binary), candidate=str(candidate),
+                                         service='coc-agent.service', commit=COMMIT,
+                                         source_digest=DIGEST, sha256='0' * 64)
+
+            def execute(command):
+                return 'not-found' if command[0] == 'systemctl' else json.dumps(BUILD)
+
+            with patch.object(remote, 'execute', side_effect=execute):
+                with self.assertRaisesRegex(RuntimeError, 'SHA256 mismatch'):
+                    remote.first_install(args)
+                self.assertFalse(binary.exists())
+                candidate.write_bytes(b'verified Agent')
+                args.sha256 = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                self.assertEqual(remote.first_install(args)['build'], BUILD)
+                self.assertFalse(candidate.exists())
+                candidate.write_bytes(b'another Agent')
+                with self.assertRaisesRegex(RuntimeError, 'unused binary'):
+                    remote.first_install(args)
+                self.assertEqual(binary.read_bytes(), b'verified Agent')
+
     def test_authenticated_metadata_uses_gh_without_public_fallback(self):
         with patch.object(deploy.shutil, 'which', return_value='/tools/gh'), \
                 patch.object(deploy.subprocess, 'run', return_value=types.SimpleNamespace(returncode=0)), \

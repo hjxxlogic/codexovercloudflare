@@ -71,6 +71,15 @@ Access 开启时另传 `--access-config /absolute/private/r2-access.json`，文�
 
 ## 部署 Linux systemd 用户服务 Agent
 
+首次安装时，预先创建目标二进制所在目录，再用已通过完整 CI 的提交和运行编号安装：
+
+```bash
+python3 scripts/deploy-agent.py --first-install --commit RELEASE_COMMIT --run-id ACTIONS_RUN_ID \
+  --ssh user@server --binary /home/user/.local/bin/coc-agent --apply
+```
+
+首次安装要求二进制路径和用户服务名尚未使用。脚本核对制品和远端候选程序后安装二进制，再按 [用户手册](USER_GUIDE.md#运行-a) 完成 Relay 配对、启动服务和连接验证。使用 `--local` 在当前机器安装时同样适用。
+
 ```bash
 # 默认只准备，不改变服务
 python3 scripts/deploy-agent.py --commit HEAD \
@@ -81,9 +90,9 @@ python3 scripts/deploy-agent.py --push --commit HEAD \
   --ssh ubuntu@server --binary /opt/coc/coc-agent --apply
 ```
 
-当前脚本支持公开 GitHub 仓库的 linux-musl Agent 制品；目标需要 Python 3、现有 systemd 用户服务和日志权限，执行端需要 Python 3、curl、SSH/SCP 及可用认证。TLS 与 SSH 主机校验保持启用。项目 remote 名为 github 时可指定 `--push-remote github`，仍校验 URL、不 force-push。
+当前脚本支持公开 GitHub 仓库的 linux-musl Agent 制品。目标需要 Python 3 和 systemd 用户管理器，升级还需现有 Agent 服务和日志权限。执行端需要 Python 3、curl、SSH/SCP 及可用认证。TLS 与 SSH 主机校验保持启用。项目 remote 名为 github 时可指定 `--push-remote github`，仍校验 URL、不 force-push。
 
-本机用户服务用 `--local` 代替 `--ssh`。`--service` 默认 `coc-agent.service`；`--binary` 必须为 MainPID 对应的现有绝对路径。默认等待 CI 2400 秒、空闲 1800 秒；指标缺失、过期或存在 runtime / 历史读取 / 文件请求不能当作空闲。
+本机用户服务用 `--local` 代替 `--ssh`。`--service` 默认 `coc-agent.service`。升级时 `--binary` 必须为 MainPID 对应的现有绝对路径。默认等待 CI 2400 秒、空闲 1800 秒；指标缺失、过期或存在 runtime / 历史读取 / 文件请求不能当作空闲。
 
 脚本检查准确提交及所有必需作业，验证 GitHub artifact SHA256、包内校验和和候选程序 version / commit / sourceDigest / protocol / clean。安装前备份实际运行的 `/proc/MainPID/exe`，原子替换后默认观察 120 秒，检查 PID、运行来源、Relay 握手和连接错误；失败尝试回滚。配置、凭据、SQLite 和备份保留，不替换 CLI。
 

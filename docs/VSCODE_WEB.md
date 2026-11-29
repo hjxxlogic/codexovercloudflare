@@ -38,3 +38,5 @@ x0 到 x9 分别运行自己的 Agent 和 Remote-SSH 用户目录中的 VS Code�
 ubuntu 可使用 `python3 scripts/deploy-ide-users.py --help` 的批量入口。脚本读取每个账号现有配置中的 Agent ID 和 Relay 域名，安装目标账号的工作台服务，默认使用 DO 转发。各账号继续使用自己的 `~/.vscode-server`、扩展目录和 CW 主机授权。通过 `--web-bundle` 指定已解包的微软 Linux Web 版本，可从同一份安装包为多名用户安装。
 
 管理员确认适用的 VS Code Server 许可后，可显式传入 `--accept-server-license-terms`。Agent 更新使用现有部署脚本复核空闲状态、备份及验证 Relay 连接。`--defer-until-idle` 将这一步交给该账号的持久化用户 unit `coc-ide-install-when-idle.service`，成功后会在用户目录生成验证标记。批量安装仅操作目标账号的本机文件与服务，所需参数见脚本的 `--help`。
+
+直接以目标账号运行单用户安装器 `scripts/install-ide-user.py` 时，可以用 `--installed-agent` 指定 `coc-agent.service` 正在使用的绝对二进制路径。候选 Agent 仍需来自已通过完整 CI 的制品。
