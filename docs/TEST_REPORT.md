@@ -1,5 +1,7 @@
 # 测试说明
 
+CW 的 Markdown 浏览器回归同时检查生产网页启动时的内容安全策略。Zod 在页面依赖加载前进入禁用 JIT 模式，以保留现有的 CSP。
+
 ## VS Code Web 安装与升级
 
 `python3 tests/ide-setup.py` 用测试归档和模拟的用户服务验证 SHA-256 不匹配拒绝、首次安装、同版本重试、升级和启动失败恢复。原生 `native-endpoint` 用例核对管理权限及显式许可。另在本机 Chromium 中用模拟 Agent 状态验证了勾选许可、后台安装完成、项目打开链接和升级操作。

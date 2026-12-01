@@ -1,7 +1,7 @@
+import './zod-config.ts';
 import { McpAccess } from './mcp-access.tsx';
 import { sharedComposerCommand, useSharedSession } from './shared-session.ts';
 import { Collaborators } from './collaborators.tsx';
-import './zod-config.ts';
 import { SessionTabs, type SessionPaneProps } from './session-tabs.tsx';
 import {
   AgentSetup,
