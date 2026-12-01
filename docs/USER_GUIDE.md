@@ -931,7 +931,7 @@ Agent、CLI、网页和 Worker 需要配套升级。保留原 relayUrl、配置�
 
 同一浏览器在一周内可复用同一版本的工作台脚本、样式和翻译资源。首次打开及 VS Code 版本更新后会重新下载。当前微软工作台在启动超过 10 秒时会显示 “The editor failed to load”，脚本仍会继续加载。首次打开时可在原窗口等候。
 
-同机的 x0–x9 用户登录 CW 后，选择自己有权限的 Agent，再从项目工作台打开 VS Code。系统账号由所选 Agent 决定，Cloudflare 凭据由 ubuntu 集中管理。
+同机的 x0–x9 用户登录 CW 后，选择自己有权限的 Agent，再从项目工作台打开 VS Code。系统账号由所选 Agent 决定，Cloudflare 凭据由 ubuntu 集中管理。管理员可用 `scripts/deploy-ide-users.py` 批量接入这些账号，详见[批量接入同机账号](VSCODE_WEB.md#批量接入同机账号)。
 
 ## MCP 协作者
 

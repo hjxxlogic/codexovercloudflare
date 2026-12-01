@@ -1,8 +1,0 @@
-[Unit]
-Description=Forward the IDE connection as %i
-
-[Service]
-User=%i
-EnvironmentFile=/etc/coc-ide-origin/%i.conf
-ExecStart=/lib/systemd/systemd-socket-proxyd ${IDE_SOCKET}
-NoNewPrivileges=true
