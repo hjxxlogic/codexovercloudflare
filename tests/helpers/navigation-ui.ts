@@ -500,7 +500,14 @@ export async function navigationUI(
       .evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute('aria-label')),
       ),
-    ['文件浏览器', 'Terminal', '命令输出', '刷新状态', '信息'],
+    [
+      '文件浏览器',
+      'Terminal',
+      '命令输出',
+      '管理 VS Code Web',
+      '刷新状态',
+      '信息',
+    ],
   );
   const conversationX = (await page.locator('.conversation').boundingBox())!.x;
   await page.getByRole('button', { name: '关闭会话导航', exact: true }).click();
