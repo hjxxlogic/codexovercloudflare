@@ -172,6 +172,20 @@ export const english: Record<string, string> = {
     'Page notifications enabled; they stop when this page closes.',
   '图表无法渲染，请切回源码': 'Unable to render the diagram; return to source',
   文件浏览器: 'File explorer',
+  '管理 VS Code Web': 'Manage VS Code Web',
+  '请更新此主机的 Agent 以管理 VS Code Web。':
+    'Update the Agent on this host to manage VS Code Web.',
+  '正在安装并验证编辑器，可以关闭此窗口。':
+    'Installing and checking the editor. You can close this window.',
+  'VS Code Web 已启用。': 'VS Code Web is enabled.',
+  'VS Code Web 尚未启用。': 'VS Code Web is not enabled.',
+  '切换版本会重新启动编辑器，请先保存工作。':
+    'Switching versions restarts the editor. Save your work first.',
+  我接受: 'I accept the',
+  '微软 VS Code Server 许可条款': 'Microsoft VS Code Server license terms',
+  升级到最新稳定版: 'Upgrade to the latest stable release',
+  安装并启用: 'Install and enable',
+  '正在读取主机状态…': 'Reading host status…',
   '打开 VS Code': 'Open VS Code',
   外观: 'Appearance',
   工作台工具栏: 'Workbench toolbar',

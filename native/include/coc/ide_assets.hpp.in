@@ -1,0 +1,6 @@
+#pragma once
+namespace coc {
+inline constexpr char ide_installer[] = R"coc(@IDE_INSTALLER@)coc";
+inline constexpr char ide_launcher[] = R"coc(@IDE_LAUNCHER@)coc";
+inline constexpr char ide_unit[] = R"coc(@IDE_UNIT@)coc";
+}

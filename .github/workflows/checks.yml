@@ -72,6 +72,7 @@ jobs:
       - run: python3 tests/native-login.py
       - run: npm run test:backup
       - run: npm run test:release
+      - run: python3 tests/ide-setup.py
       - run: python3 tests/agent-deploy.py
       - run: python3 tests/deploy-agent-recovery.py
       - run: python3 tests/deploy-downloads.py

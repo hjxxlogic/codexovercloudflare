@@ -16,6 +16,7 @@ import { Explorer } from './explorer.tsx';
 import { WorkbenchActions } from './actions.tsx';
 import { useWorkbenchAttention } from './attention.ts';
 import { Preview } from './preview.tsx';
+import { IdeSetup } from './ide-setup.tsx';
 import { OutputPanel } from './output.tsx';
 import { t, useLanguage } from '../i18n.ts';
 import './workbench.css';
@@ -130,6 +131,7 @@ export function Workbench({
 }) {
   useLanguage();
   const [preferences, setPreferences] = useState(readPreferences);
+  const [ideSetup, setIdeSetup] = useState(false);
   const ideUrl =
     relayPath('/api/v1/hosts/' + encodeURIComponent(host) + '/ide') +
     '?' +
@@ -262,6 +264,14 @@ export function Workbench({
                 } as React.CSSProperties
               }
             >
+              {ideSetup && (
+                <IdeSetup
+                  key={host}
+                  host={host}
+                  url={ideUrl}
+                  close={() => setIdeSetup(false)}
+                />
+              )}
               {menuTarget &&
                 createPortal(
                   <>
@@ -315,6 +325,11 @@ export function Workbench({
                       href={ideUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                    />
+                    <IconButton
+                      icon="settings"
+                      label={t('管理 VS Code Web')}
+                      onClick={() => setIdeSetup(true)}
                     />
                     <IconButton
                       icon="refresh"
@@ -404,6 +419,14 @@ export function Workbench({
                               '_blank',
                               'noopener,noreferrer',
                             );
+                          },
+                        },
+                        {
+                          label: t('管理 VS Code Web'),
+                          icon: 'settings',
+                          run: () => {
+                            closeMenu();
+                            setIdeSetup(true);
                           },
                         },
                         {

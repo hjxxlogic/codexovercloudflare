@@ -45,7 +45,18 @@ def main():
     mode = runtime.stat()
     if mode.st_uid != os.getuid() or mode.st_mode & 0o077:
         raise SystemExit("VS Code Web requires a private user runtime directory")
-    args = command(root, runtime / "editor.sock", os.environ.get("COC_VSCODE_COMMIT"))
+    build = os.environ.get("COC_VSCODE_WEB_BUILD")
+    if build:
+        if not re.fullmatch("[a-f0-9]{40}", build) or not re.fullmatch(r"coc-vscode-[a-zA-Z0-9_-]{1,100}", runtime.name):
+            raise SystemExit("Invalid managed VS Code installation")
+        binary = Path.home() / ".local/share/coc/vscode-web" / build / "bin/code-server"
+        args = [str(binary), "--server-data-dir", str(root), "--extensions-dir", str(root / "extensions"),
+                "--socket-path", str(runtime / "editor.sock"), "--without-connection-token",
+                "--server-base-path", "/ide/" + runtime.name[len("coc-vscode-"):]]
+        if os.environ.get("COC_VSCODE_ACCEPT_LICENSE") == "1":
+            args.append("--accept-server-license-terms")
+    else:
+        args = command(root, runtime / "editor.sock", os.environ.get("COC_VSCODE_COMMIT"))
     os.execv(args[0], args)
 
 

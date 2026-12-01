@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 cmake_policy(SET CMP0091 NEW)
-project(codex_over_cloudflare VERSION 0.6.27 LANGUAGES CXX)
+project(codex_over_cloudflare VERSION 0.6.32 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -54,6 +54,14 @@ add_custom_target(coc_build_identity ALL
  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
  VERBATIM
  BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/coc/build.hpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+ set(ide_assets scripts/manage-vscode-web.py scripts/start-vscode-web.py examples/coc-vscode@.service)
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ide_assets})
+ file(READ scripts/manage-vscode-web.py IDE_INSTALLER)
+ file(READ scripts/start-vscode-web.py IDE_LAUNCHER)
+ file(READ examples/coc-vscode@.service IDE_UNIT)
+ configure_file(native/include/coc/ide_assets.hpp.in generated/coc/ide_assets.hpp @ONLY)
+endif()
 option(COC_SANITIZE "Enable address and undefined behavior sanitizers" OFF)
 if(COC_SANITIZE AND MSVC)
  message(FATAL_ERROR "COC_SANITIZE requires GCC or Clang sanitizers")

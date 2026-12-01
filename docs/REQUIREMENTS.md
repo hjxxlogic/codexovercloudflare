@@ -72,7 +72,7 @@ CLI 不支持重新附着已附着的 runtime；Agent 重启不恢复旧进程�
 
 CW 输入区显示主会话 Context 剩余百分比与 token 详情，使用最近上下文用量而非累计消耗，隔离子线程；支持刷新、重连恢复及压缩后的回升。无数据或未知窗口明确显示未知。
 
-启用 VS Code Web 的 Linux Agent 应允许拥有该主机 CW 访问权的用户在新窗口打开完整 IDE，与模型任务并行。多系统用户共用机器时，所有 Agent 通过同一 CW 主机名访问，每个 Agent 具有独立的路径、编辑器、主机授权和 DO 回程路由，普通用户无需 Cloudflare 凭据。详见[VS Code Web](VSCODE_WEB.md)。
+支持安装管理的 Linux Agent 应允许通过邮箱登录的主机管理员在 CW 接受微软许可、安装和升级稳定版，并在工作台就绪后启用 IDE。启用 VS Code Web 的 Linux Agent 应允许拥有该主机 CW 访问权的用户在新窗口打开完整 IDE，与模型任务并行。多系统用户共用机器时，所有 Agent 通过同一 CW 主机名访问，每个 Agent 具有独立的路径、编辑器、主机授权和 DO 回程路由，普通用户无需 Cloudflare 凭据。详见[VS Code Web](VSCODE_WEB.md)。
 
 ### MCP 人机协作
 

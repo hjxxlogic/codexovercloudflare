@@ -19,7 +19,7 @@ const code = await build({
   format: 'esm',
   bundle: true,
   write: false,
-  external: ['cloudflare:workers'],
+  external: ['cloudflare:workers', 'node:buffer'],
 });
 const owner = randomBytes(32).toString('hex');
 const mf = new Miniflare(
@@ -27,6 +27,7 @@ const mf = new Miniflare(
     modules: true,
     script: code.outputFiles[0].text,
     host: '127.0.0.1',
+    compatibilityFlags: ['nodejs_compat'],
     compatibilityDate: '2026-10-19',
     bindings: { OWNER_SECRET: owner, ACCESS_ENABLED: 'false' },
     durableObjects: {

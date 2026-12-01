@@ -22,6 +22,11 @@ struct Fixture {
       store, "host", [this](const Json &d) { wire.push_back(d); },
       [this](const Json &d) {
         business.push_back(d);
+        if (d.at("type") == "ide-setup-request")
+          endpoint.outgoing({{"type", "management-result"},
+                             {"wire", d.at("wire")},
+                             {"endpointLink", d.at("endpointLink")},
+                             {"result", d.at("data")}});
         if (d.at("type") == "control") {
           Json data = {{"ok", true}};
           if (d.at("action") == "get")
@@ -135,6 +140,10 @@ void permissions() {
         "Self reported admin path cannot elevate role");
   check(a.request("/hosts/other/projects").at("error").at("code") == "FORBIDDEN",
         "Host binding prevents cross host calls");
+  check(a.request("/hosts/host/ide-setup", {{"action", "install"}, {"acceptLicense", true}})
+                .at("error")
+                .at("code") == "FORBIDDEN",
+        "Host management required for editor install");
   check(f.business.empty(), "Denied calls never reach business handler");
   a.request("/hosts/host/projects");
   check(f.business.size() == 1, "Ordinary project reads remain supported");
@@ -142,6 +151,13 @@ void permissions() {
   check(catalog.at("canCreate") == true && catalog.at("canManage") == false,
         "Ordinary project catalogs allow creation");
   Peer manager(f, "manager", true, now() + 60000, false);
+  check(manager.request("/hosts/host/ide-setup", {{"action", "install"}, {"acceptLicense", false}})
+                .at("error")
+                .at("code") == "INVALID_REQUEST",
+        "License consent is required");
+  check(manager.request("/hosts/host/ide-setup", {{"action", "status"}}).at("data").at("action") ==
+            "status",
+        "Host manager can manage the editor");
   const auto managed = manager.request(projects).at("data");
   check(managed.at("canCreate") == true && managed.at("canManage") == true,
         "Project managers can create projects through their management permission");

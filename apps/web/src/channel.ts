@@ -10,7 +10,7 @@ type Packet = Record<string, any>;
 export function endpointHost(path: string, data?: unknown) {
   return (
     path.match(
-      /^\/(?:admin\/)?hosts\/([\w-]+)\/(?:projects|project-management|thread-management|probe|threads|files|terminal|configuration|build)(?:[/?]|$)/,
+      /^\/(?:admin\/)?hosts\/([\w-]+)\/(?:projects|project-management|thread-management|probe|threads|files|terminal|configuration|ide-setup|build)(?:[/?]|$)/,
     )?.[1] ||
     path.match(/^\/sessions\/([\w-]+)~/)?.[1] ||
     (/^\/sessions(?:[/?]|$)/.test(path)

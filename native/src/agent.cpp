@@ -9,6 +9,9 @@
 #include "coc/external.hpp"
 #include "coc/files.hpp"
 #include "coc/ide.hpp"
+#ifdef __linux__
+#include "coc/ide_assets.hpp"
+#endif
 #include "coc/login.hpp"
 #include "coc/projects.hpp"
 #include "coc/proxy.hpp"
@@ -101,6 +104,11 @@ class Agent {
   std::atomic<bool> exit_requested_{false};
   std::shared_ptr<IdeConnection> ide_;
   bool ide_start_pending_ = false;
+#ifdef __linux__
+  asio::thread_pool ide_setup_pool_{1};
+  bool ide_installing_ = false;
+  std::string ide_error_;
+#endif
   bool listing_threads_ = false, negotiated_ = false, managing_thread_ = false;
   std::set<std::string> archive_loading_;
   size_t history_readers_ = 0;
@@ -126,6 +134,9 @@ public:
     }
     file_pool_.join();
     approval_pool_.join();
+#ifdef __linux__
+    ide_setup_pool_.join();
+#endif
   }
   void start() {
     store_.on_failure([this] {
@@ -620,6 +631,65 @@ public:
       terminals_.detach(route);
     }
   }
+#ifdef __linux__
+  void setup_ide(const Json &command) {
+    if (command == Json{{"action", "status"}})
+      return;
+    if (ide_installing_)
+      return;
+    const auto host = config_.at("hostId").get<std::string>();
+    const char *home = std::getenv("HOME");
+    if (!valid_id(host) || !home || *home != '/' || geteuid() == 0)
+      throw Error("IDE_SETUP_UNAVAILABLE", "A Linux user service account is required");
+    const auto assets = std::filesystem::path(home) / ".local/lib/coc/ide-setup";
+    ide_installing_ = true;
+    ide_error_.clear();
+    asio::post(ide_setup_pool_, [this, host, assets] {
+      std::string error;
+      try {
+        PrivateLock setup_lock(assets / "installation");
+        save_private_text(assets / "installer", ide_installer);
+        save_private_text(assets / "launcher", ide_launcher);
+        save_private_text(assets / "service", ide_unit);
+        std::vector<std::string> args = {"/usr/bin/timeout",
+                                         "600",
+                                         "/usr/bin/python3",
+                                         (assets / "installer").string(),
+                                         host,
+                                         "--accept-server-license-terms"};
+        std::vector<char *> argv;
+        for (auto &arg : args)
+          argv.push_back(arg.data());
+        argv.push_back(nullptr);
+        pid_t pid;
+        int status = -1;
+        if (posix_spawn(&pid, argv[0], nullptr, nullptr, argv.data(), environ) == 0) {
+          while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+          }
+        }
+        if (status != 0)
+          throw Error("IDE_SETUP_FAILED",
+                      "Installation failed. See the coc-agent user service log.");
+        PrivateLock lock(config_file_);
+        auto config = read_json(config_file_);
+        if (config.at("hostId") != host)
+          throw Error("CONFIG_CHANGED", "Agent identity changed during installation");
+        config["vscodeWeb"] = true;
+        save_private(config_file_, config);
+      } catch (const std::exception &e) {
+        error = e.what();
+      }
+      asio::post(io_, [this, error] {
+        ide_installing_ = false;
+        ide_error_ = error;
+        if (error.empty()) {
+          config_["vscodeWeb"] = true;
+          send_wire({{"type", "ide-enabled"}});
+        }
+      });
+    });
+  }
+#endif
   void receive(const Json &d, bool endpoint = false) {
 #ifdef __linux__
     if (!endpoint && d.value("type", "") == "ide-start") {
@@ -678,6 +748,25 @@ public:
     if (type == "history-detached") {
       history_routes_.erase(d.value("route", ""));
       history_schedule();
+      return;
+    }
+    if (type == "ide-setup-request" && endpoint) {
+      Json reply = {{"type", "management-result"},
+                    {"wire", d.at("wire")},
+                    {"endpointLink", d.at("endpointLink")}};
+#ifdef __linux__
+      try {
+        setup_ide(d.at("data"));
+        reply["result"] = {{"enabled", config_.value("vscodeWeb", false)},
+                           {"installing", ide_installing_},
+                           {"error", ide_error_}};
+      } catch (const std::exception &e) {
+        reply["error"] = error_data(e);
+      }
+#else
+      reply["error"] = {{"code", "UNSUPPORTED_PLATFORM"}, {"message", "Linux Agent required"}};
+#endif
+      send(reply);
       return;
     }
     if (type == "management-request") {

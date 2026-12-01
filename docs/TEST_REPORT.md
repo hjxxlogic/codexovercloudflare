@@ -1,5 +1,9 @@
 # 测试说明
 
+## VS Code Web 安装与升级
+
+`python3 tests/ide-setup.py` 用测试归档和模拟的用户服务验证 SHA-256 不匹配拒绝、首次安装、同版本重试、升级和启动失败恢复。原生 `native-endpoint` 用例核对管理权限及显式许可。另在本机 Chromium 中用模拟 Agent 状态验证了勾选许可、后台安装完成、项目打开链接和升级操作。
+
 ## VS Code Web 的 Durable Object 回程
 
 本地 Linux workerd、原生 Agent 和私有 Unix socket 通过并发 HTTP 上传下载、取消下载、WebSocket 子协议、跨帧文本与二进制消息、Agent 断线、跨主机票据拒绝及重放拒绝测试。可通过 `npm run test:ide-relay` 复现。Access 回归用两个账号和两台逻辑主机，验证各自在同域路径下取得授权、互访 HTTP 和 WebSocket 被拒、票据只可兑换一次，以及一个账号退出时另一账号仍能访问。

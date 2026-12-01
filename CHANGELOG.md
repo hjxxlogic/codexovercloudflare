@@ -1,7 +1,8 @@
 # 当前版本与能力
 
-## 待发布
+## 0.6.32
 
+- CW 主机管理员可在工作台接受微软许可，安装、启用和升级 VS Code Web。
 - 移除旧版 VS Code Web 独立域名部署脚本和 Tunnel 转发服务模板。同机多账号部署使用 `scripts/deploy-ide-users.py`。
 - Linux 部署脚本支持从已通过完整 CI 的制品首次安装 Agent 二进制，可在 Relay 配对前完成安装。
 - VS Code Web 单用户安装器支持指定 Agent 的现有安装路径。

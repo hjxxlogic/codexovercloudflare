@@ -361,13 +361,24 @@ void EndpointService::request(const std::string &link, const Json &d) {
   if (std::regex_match(path, match,
                        std::regex("/(?:admin/)?hosts/([\\w-]+)/"
                                   "(projects|project-management|thread-management|probe|threads|"
-                                  "files|terminal|configuration|build)"))) {
+                                  "files|terminal|configuration|ide-setup|build)"))) {
     if (match[1] != host_)
       throw Error("FORBIDDEN", "Wrong host");
     const auto name = match[2].str();
     action = name == "project-management"  ? "projectManage"
              : name == "thread-management" ? "threadManage"
                                            : name;
+    if (action == "ide-setup") {
+      require_access(link, "projects");
+      if (identity.at("role") != "web" || identity.value("accountId", "").empty())
+        throw Error("FORBIDDEN", "Verified host manager login required");
+      if (body != Json{{"action", "status"}} &&
+          body != Json{{"action", "install"}, {"acceptLicense", true}})
+        throw Error("INVALID_REQUEST", "Installation requires explicit license acceptance");
+      business_(
+          {{"type", "ide-setup-request"}, {"wire", id}, {"data", body}, {"endpointLink", link}});
+      return;
+    }
     if (action == "threadManage") {
       if (body.is_null())
         throw Error("INVALID_REQUEST", "Thread management requires a mutation body");

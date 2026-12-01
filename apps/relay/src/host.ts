@@ -753,6 +753,10 @@ export class HostRelayDO extends DurableObject<Env> {
         });
         return;
       }
+      if (d.type === 'ide-enabled' && a.kind === 'agent' && a.bound) {
+        ws.serializeAttachment({ ...a, vscodeWeb: true, ideRelay: true });
+        return;
+      }
       if (d.type === 'channel-register') {
         if (a.bound && a.kind === 'agent' && a.ideRelay === undefined) {
           ws.serializeAttachment({
