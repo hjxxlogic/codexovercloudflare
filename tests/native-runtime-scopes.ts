@@ -489,6 +489,119 @@ try {
   console.log(
     'PASS: actual Web byte refusal, durable terminal result and exact cancellation releases its queue reservation',
   );
+  for (const kind of [
+    'accept',
+    'decline',
+    'pending',
+    'auto',
+    'form',
+    'resolved',
+  ]) {
+    const web = await session(0);
+    const normal = streamId(web);
+    const priority = streamId(web, 'priority');
+    await open(web, normal);
+    const approveAutomatically = async () => {
+      command(
+        web,
+        priority,
+        { action: 'autoApproval', requestId: 'enable-auto', enabled: true },
+        'priority',
+      );
+      await until(() =>
+        results(priority).some(
+          ({ result }) =>
+            result.requestId === 'enable-auto' && result.result?.autoApproval,
+        ),
+      );
+    };
+    if (kind === 'auto' || kind === 'form') await approveAutomatically();
+    command(web, normal, {
+      action: 'prompt',
+      requestId: 'mcp-prompt',
+      text: 'mcp-approval:' + kind,
+    });
+    const answer = (approval: any, requestId: string) =>
+      command(
+        web,
+        priority,
+        {
+          action: 'approval',
+          requestId,
+          approvalId: approval.approvalId,
+          runtimeId: approval.runtimeId,
+          approvalVersion: approval.approvalVersion,
+          allow: kind !== 'decline',
+        },
+        'priority',
+      );
+    let approval: any;
+    if (kind !== 'form') {
+      await until(async () => {
+        approval = (await history(web)).find(
+          (event: any) => event.type === 'approval',
+        )?.data;
+        return approval;
+      });
+      assert.equal(approval.params.serverName, 'simular-box');
+      assert.equal(approval.params._meta.tool_name, 'simular_box.shell');
+      assert.deepEqual(approval.params._meta.tool_params, { command: 'pwd' });
+    }
+    if (kind === 'resolved') {
+      await until(async () =>
+        (await history(web)).some(
+          (event: any) => event.type === 'approvalResolved',
+        ),
+      );
+      answer(approval, 'stale');
+      await until(() =>
+        results(priority).some(
+          ({ result }) => result.error?.code === 'UNKNOWN_APPROVAL',
+        ),
+      );
+      assert.equal(
+        (await history(web)).some(
+          (event: any) => event.type === 'scope/decision',
+        ),
+        false,
+      );
+    } else {
+      if (kind === 'pending') await approveAutomatically();
+      if (kind === 'accept' || kind === 'decline') answer(approval, 'manual');
+      let decisions: any[] = [];
+      await until(async () => {
+        decisions = (await history(web)).filter(
+          (event: any) => event.type === 'scope/decision',
+        );
+        return decisions.length;
+      });
+      assert.equal(decisions.length, 1);
+      if (kind === 'form') {
+        assert.equal(decisions[0].data.error.code, -32601);
+        assert.equal(
+          (await history(web)).some((event: any) => event.type === 'approval'),
+          false,
+        );
+      } else {
+        assert.deepEqual(decisions[0].data.result, {
+          action: kind === 'decline' ? 'decline' : 'accept',
+          content: kind === 'decline' ? null : {},
+          _meta: null,
+        });
+        answer(approval, 'duplicate');
+        await until(() =>
+          results(priority).some(
+            ({ result }) => result.error?.code === 'UNKNOWN_APPROVAL',
+          ),
+        );
+      }
+    }
+    await stopped([web]);
+  }
+  console.log(
+    'PASS: CW MCP manual and automatic approval, form rejection and stale decision handling',
+  );
+
   // The normal approval set retains typed identities and stable versions on replay.
   const approvals: any[] = [];
   for (let n = 0; n < 5; n++) approvals.push(await session(n));

@@ -368,8 +368,8 @@ export const english: Record<string, string> = {
     'Your browser cannot display this file. Download it to view.',
   '浏览器不支持此媒体格式，请下载查看。':
     'Your browser does not support this media format. Download it to play.',
-  '由 Agent 执行，关闭网页后继续生效；仅当前会话，停止会话后关闭。包含命令、文件修改和本轮额外权限。':
-    'Runs on the Agent, including after this page closes. Applies only to this session and ends when it stops. Includes commands, file changes and extra permissions for the current turn.',
+  '由 Agent 执行。关闭网页后继续生效，仅适用于当前会话。包含命令、文件修改、本轮额外权限及 CW 启动的会话中的 MCP 工具调用。':
+    'Runs on the Agent and stays enabled after this page closes. Applies only to the current session. Covers commands, file changes, extra permissions for the current turn, and MCP tool calls in sessions started by CW.',
   '请升级 Agent 以支持流式 Terminal。':
     'Upgrade the Agent to use streaming Terminal.',
   '请升级 Agent 以使用会话自动批准。':
@@ -956,6 +956,8 @@ export const english: Record<string, string> = {
   请求修改文件: 'Request to modify files',
   请求扩大本轮权限: 'Request to expand permissions for this turn',
   请求运行命令: 'Request to run a command',
+  '请求调用 MCP 工具': 'Request to call an MCP tool',
+  '审批请求已结束。': 'The approval request has ended.',
   '请求写入范围：': 'Requested write scope: ',
   '变更详情较大，请先展开对话中的对应工具记录核对后再决定。':
     'The changes are large. Expand the corresponding tool entry and review them before deciding.',

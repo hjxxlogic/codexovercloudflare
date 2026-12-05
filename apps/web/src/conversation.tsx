@@ -432,6 +432,8 @@ export function eventText(e: Event): string {
           (d.turn?.error?.message || d.turn?.status || t('未知状态'));
   if (e.type === 'approvalResolved' && d.external)
     return d.message || t('原客户端已解决此审批；以执行结果为准。');
+  if (e.type === 'approvalResolved' && typeof d.allow !== 'boolean')
+    return t('审批请求已结束。');
   if (e.type === 'approvalResolved')
     return d.allow ? t('已允许该操作。') : t('已拒绝该操作。');
   if (e.type === 'sessionClosed') return t('会话已结束：') + d.state;

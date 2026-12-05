@@ -3,6 +3,7 @@
 #include "runtime_resources.hpp"
 #include <set>
 namespace coc {
+bool is_mcp_tool_approval(const Json &rpc);
 Json approval_decision(const Json &rpc, bool allow);
 std::string rpc_key(const Json &id);
 std::shared_ptr<void> reserve_approval(const std::shared_ptr<RuntimeResources> &, const Json &,

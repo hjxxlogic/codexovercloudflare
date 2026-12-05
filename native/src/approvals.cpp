@@ -253,6 +253,21 @@ Json ExternalApprovals::answer(const std::string &key, bool allow) {
   socket_->send({{"id", rpc.at("id")}, {"result", result}});
   return {{"state", "approval-submitted"}, {"decisionConfirmed", false}};
 }
+bool is_mcp_tool_approval(const Json &rpc) {
+  if (rpc.at("method") != "mcpServer/elicitation/request")
+    return false;
+  const auto params = rpc.value("params", Json::object());
+  if (!params.is_object())
+    return false;
+  const auto meta = params.value("_meta", Json());
+  return params.value("mode", Json()) == "form" && meta.is_object() &&
+         meta.value("codex_approval_kind", Json()) == "mcp_tool_call" &&
+         meta.value("tool_name", Json()).is_string() &&
+         params.value("serverName", Json()).is_string() &&
+         params.value("requestedSchema", Json()) ==
+             Json{{"type", "object"}, {"properties", Json::object()}};
+}
+
 Json approval_decision(const Json &rpc, bool allow) {
   const auto method = rpc.at("method").get<std::string>();
   if (method == "item/permissions/requestApproval") {

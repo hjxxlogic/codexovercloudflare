@@ -39,7 +39,7 @@ export function AutoApproval({
         <div className="auto-approval-details">
           <small>
             {t(
-              '由 Agent 执行，关闭网页后继续生效；仅当前会话，停止会话后关闭。包含命令、文件修改和本轮额外权限。',
+              '由 Agent 执行。关闭网页后继续生效，仅适用于当前会话。包含命令、文件修改、本轮额外权限及 CW 启动的会话中的 MCP 工具调用。',
             )}
           </small>
           {enabled === undefined ? (

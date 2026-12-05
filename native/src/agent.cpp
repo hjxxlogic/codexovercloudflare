@@ -2610,8 +2610,13 @@ public:
     // Their turns must never replace or complete the owning session's turn.
     const auto params = m.value("params", Json::object());
     if (params.contains("threadId") && s.contains("threadId") &&
-        params.at("threadId") != s.at("threadId"))
+        params.at("threadId") != s.at("threadId")) {
+      if (s["mode"] == "web" && method == "mcpServer/elicitation/request" && m.contains("id"))
+        rt->process->send(
+            {{"id", m.at("id")},
+             {"error", {{"code", -32601}, {"message", "MCP approval is outside this CW thread"}}}});
       return;
+    }
     if (method == "thread/tokenUsage/updated" && params.contains("tokenUsage") &&
         params.value("threadId", "") == s.value("threadId", "") &&
         params.at("tokenUsage").is_object() &&
@@ -2702,16 +2707,30 @@ public:
       s.erase("turnId");
       store_.save(s);
     }
+    if (s["mode"] == "web" && method == "serverRequest/resolved" && !m.contains("id") &&
+        params.contains("requestId") && s.contains("threadId") &&
+        params.value("threadId", Json()) == s.at("threadId")) {
+      const auto key = rpc_key(params.at("requestId"));
+      auto pending = rt->approvals.find(key);
+      if (pending != rt->approvals.end() && is_mcp_tool_approval(pending->second.rpc)) {
+        rt->approvals.erase(pending);
+        emit(id, "approvalResolved", {{"approvalId", key}});
+      }
+    }
     if (!method.empty() && m.contains("id")) {
       static const std::set<std::string> supported = {
           "item/commandExecution/requestApproval", "item/fileChange/requestApproval",
           "item/permissions/requestApproval", "item/tool/requestUserInput",
           "mcpServer/elicitation/request"};
       const auto key = rpc_key(m.at("id"));
-      bool basic = method == "item/commandExecution/requestApproval" ||
-                   method == "item/fileChange/requestApproval" ||
-                   method == "item/permissions/requestApproval";
-      if (!supported.count(method) || (s["mode"] == "web" && !basic)) {
+      const bool web_approval =
+          method == "item/commandExecution/requestApproval" ||
+          method == "item/fileChange/requestApproval" ||
+          method == "item/permissions/requestApproval" ||
+          (is_mcp_tool_approval(m) && s.contains("threadId") && s.contains("turnId") &&
+           params.value("threadId", Json()) == s.at("threadId") &&
+           params.value("turnId", Json()) == s.at("turnId"));
+      if (!supported.count(method) || (s["mode"] == "web" && !web_approval)) {
         rt->process->send(
             {{"id", m["id"]},
              {"error",
@@ -3113,8 +3132,15 @@ public:
       throw Error("UNKNOWN_APPROVAL", "Approval expired or already answered");
     auto m = it->second.rpc;
     auto method = m.at("method");
-    if (method == "item/commandExecution/requestApproval" ||
-        method == "item/fileChange/requestApproval" || method == "item/permissions/requestApproval")
+    if (is_mcp_tool_approval(m) && store_.get(id)["mode"] == "web")
+      rt->process->send({{"id", m.at("id")},
+                         {"result",
+                          {{"action", allow ? "accept" : "decline"},
+                           {"content", allow ? Json::object() : Json()},
+                           {"_meta", nullptr}}}});
+    else if (method == "item/commandExecution/requestApproval" ||
+             method == "item/fileChange/requestApproval" ||
+             method == "item/permissions/requestApproval")
       rt->process->send({{"id", m["id"]}, {"result", approval_decision(m, allow)}});
     else
       rt->process->send(
@@ -3135,7 +3161,9 @@ public:
       return;
     const auto method = approval->second.rpc.value("method", "");
     if (method != "item/commandExecution/requestApproval" &&
-        method != "item/fileChange/requestApproval" && method != "item/permissions/requestApproval")
+        method != "item/fileChange/requestApproval" &&
+        method != "item/permissions/requestApproval" &&
+        (s.value("external", false) || !is_mcp_tool_approval(approval->second.rpc)))
       return;
     if (s.value("external", false) && !s.value("approvalForwarding", false))
       return;

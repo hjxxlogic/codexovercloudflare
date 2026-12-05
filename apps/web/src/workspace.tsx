@@ -53,6 +53,10 @@ export function ApprovalQueue({
   if (!approvals.length) return null;
   const approval = approvals[Math.min(index, approvals.length - 1)];
   const params = approval.params;
+  const mcp = approval.method === 'mcpServer/elicitation/request';
+  const mcpMeta = mcp
+    ? (params._meta as Record<string, unknown> | undefined)
+    : undefined;
   const command =
     typeof params.command === 'string' ? params.command : undefined;
   const reason = typeof params.reason === 'string' ? params.reason : undefined;
@@ -115,17 +119,27 @@ export function ApprovalQueue({
           <pre tabIndex={0}>{JSON.stringify(params.permissions, null, 2)}</pre>
         )}
         <h3>
-          {approval.method === 'item/fileChange/requestApproval'
-            ? t('请求修改文件')
-            : approval.method === 'item/permissions/requestApproval'
-              ? t('请求扩大本轮权限')
-              : t('请求运行命令')}
+          {mcp
+            ? t('请求调用 MCP 工具')
+            : approval.method === 'item/fileChange/requestApproval'
+              ? t('请求修改文件')
+              : approval.method === 'item/permissions/requestApproval'
+                ? t('请求扩大本轮权限')
+                : t('请求运行命令')}
         </h3>
         <p>
           {target}
           {cwd ? ` · ${cwd}` : ''}
         </p>
         {reason && <p>{reason}</p>}
+        {mcp && !approval.unsupported && (
+          <>
+            <p>{[params.serverName, mcpMeta?.tool_name].join(' / ')}</p>
+            <pre tabIndex={0}>
+              {JSON.stringify(mcpMeta?.tool_params ?? {}, null, 2)}
+            </pre>
+          </>
+        )}
         {command && (
           <>
             <pre tabIndex={0}>{command}</pre>

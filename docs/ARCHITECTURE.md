@@ -74,6 +74,8 @@ Linux Terminal 默认关闭，使用 bubblewrap、prlimit 和 Bash。项目作�
 
 Agent 使用协议 Ping/Pong 检测上行存活；网页按通知、手动刷新和明确恢复同步，无空闲状态轮询。未确认请求使用有限快速恢复和 30–60 秒抖动慢速恢复。
 
+CW 启动的 runtime 通过既有审批队列处理 Codex 发出的 MCP 工具调用审批。Agent 核对工具审批类型及原线程和轮次，按待处理的 RPC ID、runtime ID 和审批版本接受当前控制端的一次性决定。自动批准复用同一队列和回复路径。Codex 解除请求或轮次结束时，Agent 清除待办。
+
 Web 控制连接断开后，无邮箱会话保留 30 分钟、有邮箱会话保留 1 小时；自动批准会话豁免。Agent 约每 30 秒检查，到期关闭 runtime，历史按独立保留策略处理。邮箱归属用于欢迎页筛选，不能替代服务器访问授权。
 
 构建、测试和部署分别见 [开发说明](DEVELOPMENT.md)、[测试说明](TEST_REPORT.md) 和 [发布操作](RELEASE.md)。资源预算以 [资源盘点](TRANSPORT_STATE_INVENTORY.md) 及源码为准，不将逻辑预算当成进程 RSS 或安装目录硬上限。

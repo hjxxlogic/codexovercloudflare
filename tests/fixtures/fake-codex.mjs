@@ -409,6 +409,37 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       }
       return;
     }
+    if (text.startsWith('mcp-approval:')) {
+      const kind = text.slice('mcp-approval:'.length);
+      const request = {
+        id: nextApproval++,
+        method: 'mcpServer/elicitation/request',
+        params: {
+          threadId: m.params.threadId,
+          turnId: result.turn.id,
+          serverName: 'simular-box',
+          mode: 'form',
+          message: 'Approve this tool call?',
+          requestedSchema: { type: 'object', properties: {} },
+          _meta: {
+            codex_approval_kind: kind === 'form' ? 'form' : 'mcp_tool_call',
+            tool_name: 'simular_box.shell',
+            tool_params: { command: 'pwd' },
+            persist: ['session', 'always'],
+          },
+        },
+      };
+      scopeApprovals.set(request.id, request);
+      send(request);
+      if (kind === 'resolved') {
+        scopeApprovals.delete(request.id);
+        send({
+          method: 'serverRequest/resolved',
+          params: { threadId: m.params.threadId, requestId: request.id },
+        });
+      }
+      return;
+    }
     if (text.includes('approval')) {
       approval = nextApproval++;
       send({
