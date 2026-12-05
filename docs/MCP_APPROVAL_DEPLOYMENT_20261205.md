@@ -7,3 +7,17 @@
 - Agent 回归使用模拟 Codex 验证审批行为。生产复核覆盖 Worker 健康状态、静态资源和本机 Agent 连接，Simular Box 实机审批待验收。
 
 机器证据保存在部署工作树的 `.local/deploy-cloud/` 和 `.local/deploy-agent/`。
+
+## 公开下载包
+
+生产下载页已更新至 0.6.33，Cloudflare 版本为 `bd37f441-2bee-431d-a92d-fd949f56beb9`。Linux x86_64 的 musl、Ubuntu 20.04 和 Debian 12 入口使用同一套静态 musl 程序，Windows x64 下载版本为 0.6.32。发布流程跳过 Actions，校验通过公网重新下载的全部归档，并核对 Worker 执行模块摘要。
+
+musl 原生测试有 15 项通过，其中操作测试并行运行超时后单独重跑通过。容器内终端测试跳过。另有 8 项登录测试及 musl 更新测试通过。
+
+```text
+0bc9ff6bb48bf2dd662d93a41d77fbf530e4a7800fc257edf4f471e4e0cffd6d  coc-0.6.32-windows-x64.zip
+8410fa5b2d5bc1539ee4bba3887f1d388e697974da60fae567c9c83b07bb6f21  coc-0.6.33-linux-x86_64-debian12.tar.gz
+d36837deaacb1ddc13cdf62994ebec56769c55672554f1777a5e09ed9c36eae3  coc-0.6.33-linux-x86_64-musl.tar.gz
+1818d43088ab6b66f6287ce677adceb0b618e992751e5379ddc0cede94900edb  coc-0.6.33-linux-x86_64-ubuntu20.04.tar.gz
+7f950f022c832b3fe8bef7277872f4188e924eee42320c59cd7585f75ac0aac0  codex-over-cloudflare-0.6.33-source.tar.gz
+```
