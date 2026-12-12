@@ -201,6 +201,20 @@ const results = (stream: string) =>
       frame: frame.payload,
       result: JSON.parse(frame.payload.resultBody),
     }));
+function confirmResult(session: any, stream: string, frame: any) {
+  const receiptWindow = windows.get(stream);
+  send({
+    type: 'delivery-receipt',
+    sessionId: session.id,
+    mode: 'web',
+    stream,
+    instance: receiptWindow.instance,
+    streamSerial: receiptWindow.streamSerial,
+    creditGeneration: receiptWindow.creditGeneration,
+    received: frame.resultSeq,
+    receivedBytes: frame.resultEnd,
+  });
+}
 function read(session: any, cursor: string) {
   const requestId = randomUUID();
   send({
@@ -372,18 +386,7 @@ try {
     reference.digest,
     createHash('sha256').update(originalText).digest('hex'),
   );
-  const receiptWindow = windows.get(referenceStream);
-  send({
-    type: 'delivery-receipt',
-    sessionId: referenceSession.id,
-    mode: 'web',
-    stream: referenceStream,
-    instance: receiptWindow.instance,
-    streamSerial: receiptWindow.streamSerial,
-    creditGeneration: receiptWindow.creditGeneration,
-    received: referenceResult.frame.resultSeq,
-    receivedBytes: referenceResult.frame.resultEnd,
-  });
+  confirmResult(referenceSession, referenceStream, referenceResult.frame);
   await until(async () => (await usage()).resultRoutes.records === 0);
   let offset = 0,
     originalContent = '';
@@ -595,6 +598,14 @@ try {
           ),
         );
       }
+    }
+    // Unacknowledged results retain their delivery budget across session close.
+    await until(() =>
+      results(normal).some(({ result }) => result.requestId === 'mcp-prompt'),
+    );
+    for (const stream of [normal, priority]) {
+      const last = results(stream).at(-1);
+      if (last) confirmResult(web, stream, last.frame);
     }
     await stopped([web]);
   }
