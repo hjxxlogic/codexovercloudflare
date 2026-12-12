@@ -458,6 +458,16 @@ try {
     { name, value, url: origin, httpOnly: true, sameSite: 'Strict' },
   ]);
   const page = await context.newPage();
+  if (!online) {
+    // Make account discovery slower than a warm catalog in a newly opened pane.
+    await page.route('**/api/v1/auth/email', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await route.fulfill({ json: { enabled: false, accountId: 'tab-test' } });
+    });
+    await page.route('**/api/v1/auth/email/restore', (route) =>
+      route.fulfill({ json: {} }),
+    );
+  }
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(origin);
@@ -490,6 +500,59 @@ try {
     const live = (
       await api('/sessions?hostId=' + host + '&paged=true')
     ).data.find((s: any) => s.state === 'ready' && s.mode === 'web');
+    await openNavigation(page);
+    const sessions = page.getByRole('button', {
+      name: '选择会话',
+      exact: true,
+    });
+    if ((await sessions.getAttribute('aria-expanded')) !== 'true')
+      await sessions.click();
+    const sidebarRows = page.locator('.session-pane.focused .history-row');
+    await expect(sidebarRows.first()).toBeVisible();
+    const before = await sidebarRows.count();
+    await page.locator('.new-chat:visible').click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    const pane = page.locator('.session-pane.focused');
+    await expect(pane.getByLabel('任务内容')).toBeEnabled({ timeout: 15000 });
+    await expect(pane.locator('.chat-welcome')).toHaveCount(0);
+    const catalog = async () =>
+      (await api('/sessions?hostId=' + host + '&paged=true')).data;
+    const empty = (await catalog()).find(
+      (s: any) => s.id !== live.id && s.state === 'ready' && s.mode === 'web',
+    );
+    assert(empty);
+    await page.locator('.session-tab-close').last().click();
+    await wait(
+      async () =>
+        (await catalog()).some((s: any) => s.id === empty.id && s.deleted),
+      'empty CW tab discarded',
+    );
+    await expect(
+      page.getByText('echo: r2 浏览器验证', { exact: true }),
+    ).toBeVisible();
+    await expect(sidebarRows).toHaveCount(before);
+    await page.locator('.new-chat:visible').click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(pane.getByLabel('任务内容')).toBeEnabled({ timeout: 15000 });
+    const stopped = (await catalog()).find(
+      (s: any) => s.id !== live.id && s.state === 'ready' && s.mode === 'web',
+    );
+    assert(stopped);
+    await pane.getByRole('button', { name: '信息', exact: true }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await pane.getByRole('button', { name: '结束会话', exact: true }).click();
+    await wait(
+      async () =>
+        (await catalog()).some((s: any) => s.id === stopped.id && s.deleted),
+      'empty CW session ended',
+    );
+    await expect(pane.locator('.chat-welcome')).toBeVisible();
+    await expect(sidebarRows).toHaveCount(before);
+    await page.locator('.session-tab-close').last().click();
+    await expect(page.getByLabel('任务内容')).toBeEnabled();
+    report.checks.push(
+      'Direct CW tab open with late identity and empty tab dismissal',
+    );
     for (const ask of [false, true])
       await checkCollaboration(
         page,

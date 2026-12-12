@@ -502,6 +502,9 @@ form:not(.composer) {
   border-radius: 9px;
   background: var(--surface);
 }
+.tool-group-preview {
+  color: var(--cw-text, var(--text));
+}
 .tool-output summary {
   cursor: pointer;
   padding: 10px 14px;

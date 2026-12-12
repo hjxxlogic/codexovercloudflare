@@ -132,7 +132,12 @@ type View = 'chat' | 'connection' | 'devices' | 'keys';
 type Mode = 'cw' | 'admin';
 import './happier/unified-shell.css';
 
-function App({ initial, focused = true, workspace }: SessionPaneProps) {
+function App({
+  initial,
+  focused = true,
+  workspace,
+  beforeClose,
+}: SessionPaneProps) {
   const accessSearch = new URLSearchParams(location.search);
   const accessHost = accessSearch.get('mcp_access'),
     accessRequest = accessSearch.get('request');
@@ -873,7 +878,9 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
     operations.current = null;
     catalog.current?.close();
     catalog.current = null;
-    if (!host) return;
+    // A new tab already knows its host. Wait for the account before consuming
+    // its one-shot session target, or the account change clears it again.
+    if (checking || !host) return;
     if (focused) rememberHost(host);
     let cache: HistoryCache | undefined;
     let operationClient: OperationClient | undefined;
@@ -966,7 +973,7 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       operationClient?.stop();
       cache?.close();
     };
-  }, [host, emailIdentity.accountId]);
+  }, [host, emailIdentity.accountId, checking]);
   useEffect(() => {
     if (
       !focused ||
@@ -2990,6 +2997,17 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
       setManagingThread(false);
     }
   }
+  React.useImperativeHandle(beforeClose, () => () => {
+    if (
+      ready &&
+      draftReady &&
+      !text &&
+      !pending &&
+      !pendingCommand.current &&
+      !sharedSession
+    )
+      socket.current?.close(1000, 'discard-if-empty');
+  });
   async function endSession(session: Session) {
     const client = operations.current;
     if (!client) throw new Error('本机存储尚未就绪，请稍后重试');
@@ -3039,9 +3057,15 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
           if (signal.aborted) abort();
         });
       }
-    })().catch(() => {
+    })().catch((error) => {
       if (controller.signal.aborted) return;
       setClosingSession(undefined);
+      if (error?.code === 'SESSION_DELETED') {
+        setSessions((rows) => rows.filter((row) => row.id !== closingSession));
+        setRevision((value) => value + 1);
+        setStatus('会话已结束');
+        return;
+      }
       setStatus('结束状态待确认');
       setNotice('结束请求已提交，暂未确认最终状态；请刷新核对，不必重复结束。');
     });
@@ -4975,6 +4999,12 @@ function App({ initial, focused = true, workspace }: SessionPaneProps) {
                         </form>
                       )}
                     </>
+                  ) : creating ||
+                    (initial?.session &&
+                      initial.host === host &&
+                      catalogHost !== host &&
+                      !error) ? (
+                    <p role="status">{t('正在连接')}</p>
                   ) : (
                     <div className="chat-welcome">
                       <ActiveSessions

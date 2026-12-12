@@ -38,7 +38,7 @@ private:
     std::function<void(Json)> done;
   };
   std::map<std::string, Pending> pending_;
-  void detach(const std::string &, const Stream &);
+  void detach(const std::string &, const Stream &, bool discard_if_empty = false);
   void fence(const std::string &, const Json &);
   void emit(const std::string &, const Json &);
   void call(const std::string &, const std::string &, Json, Json, std::function<void(Json)>);

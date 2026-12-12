@@ -132,6 +132,7 @@ const state = window as unknown as {
     release: () => void;
     revise: (seq: number) => void;
     notify: () => void;
+    appendCommand: () => void;
   };
 };
 function Fixture() {
@@ -157,6 +158,15 @@ function Fixture() {
   );
   state.toolFixture = {
     requests: state.toolFixture?.requests || [],
+    appendCommand: () =>
+      setEvents((previous) => [
+        ...previous,
+        tool(22, {
+          id: 'long',
+          type: 'commandExecution',
+          command: 'npm run\n build -- ' + 'long-path/'.repeat(30),
+        }),
+      ]),
     release: () =>
       setChunks((previous) =>
         Object.fromEntries(

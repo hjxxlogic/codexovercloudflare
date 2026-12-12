@@ -52,6 +52,7 @@ struct Runtime {
   int64_t epoch = 0, detached = now(), pending_epoch = 0, pending_expires = 0;
   int64_t published_revision = 0;
   bool submitted = false, busy = false, queue_dispatching = false;
+  bool fresh_empty_web = false;
   std::shared_ptr<RuntimeResources> resources = std::make_shared<RuntimeResources>();
   std::map<std::string, Approval> approvals;
   std::map<std::string, std::string> requests;
@@ -1077,6 +1078,13 @@ public:
     if (type == "detach") {
       terminals_.close_session(id);
       rt->detached = now();
+      if (d.value("discardIfEmpty", false) && rt->fresh_empty_web && !rt->busy &&
+          rt->commands.empty() && rt->deliveries.empty() && rt->approvals.empty()) {
+        const auto s = store_.get(id);
+        if (s.at("state") == "ready" && !s.value("running", false) &&
+            !s.value("autoApproval", false) && s.value("promptQueue", Json::array()).empty())
+          stop(id, true);
+      }
     } else if (type == "rpc") {
       if (!delivery.is_null() && delivery.at("lane") == "normal" && rt->cli_delivery_stream.empty())
         rt->cli_delivery_stream = delivery.at("stream").get<std::string>();
@@ -1571,7 +1579,7 @@ public:
       return;
     }
     if (action == "stop") {
-      stop(d.at("sessionId"));
+      stop(d.at("sessionId"), true);
       done(store_.get(d.at("sessionId")), nullptr);
       return;
     }
@@ -1721,6 +1729,7 @@ public:
                                } else {
                                  current["state"] = "ready";
                                  store_.save(current);
+                                 rt->fresh_empty_web = true;
                                  done(current, nullptr);
                                }
                              });
@@ -2676,6 +2685,7 @@ public:
       }
     }
     if (method == "turn/started") {
+      rt->fresh_empty_web = false;
       s["running"] = true;
       s["turnId"] = m.at("params").at("turn").at("id");
       if (s.contains("activeTask"))
@@ -2950,6 +2960,8 @@ public:
       return;
     }
     if (action == "enqueue" || action == "queueCancel" || action == "queueRun") {
+      if (action == "enqueue")
+        rt->fresh_empty_web = false;
       const auto context = rt->deliveries.at(cmd.at("requestId").get<std::string>());
       const auto event = store_.prompt_queue_command(id, cmd, context);
       if (!event.is_null())
@@ -3044,6 +3056,7 @@ public:
       if (cmd.contains("model"))
         params["model"] = cmd["model"];
       auto user_event = std::make_shared<Json>();
+      rt->fresh_empty_web = false;
       rt->process->request(
           "turn/start", params,
           [this, id, complete, user_event](Json result, Json error) {
@@ -3246,12 +3259,20 @@ public:
     }
     publish(id, store_.history_runtime_close(id, closed));
     auto rt = runtimes_.at(id);
+    // Preserve the session identity for replay and catalog cache invalidation.
+    // Never issue a recursive Codex thread deletion for an empty CW runtime.
+    if (rt->fresh_empty_web && s.at("state") == "closed" && rt->commands.empty() && !rt->busy &&
+        !s.contains("activeTask") && s.value("promptQueue", Json::array()).empty()) {
+      s["deleted"] = true;
+      s.erase("endpointLease");
+      store_.save(s);
+    }
     rt->commands.clear();
     rt->approvals.clear();
     rt->result_routes.clear();
     runtimes_.erase(id);
   }
-  void stop(const std::string &id) {
+  void stop(const std::string &id, bool discard_if_empty = false) {
     terminals_.close_session(id);
     auto s = store_.get(id);
     auto it = runtimes_.find(id);
@@ -3262,6 +3283,8 @@ public:
       s["approvalForwarding"] = false;
     store_.save(s);
     if (it != runtimes_.end()) {
+      if (!discard_if_empty)
+        it->second->fresh_empty_web = false;
       auto p = it->second->process;
       if (it->second->reader)
         it->second->reader->close();

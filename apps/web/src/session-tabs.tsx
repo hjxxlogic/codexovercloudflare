@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, type ComponentType } from 'react';
+import {
+  createRef,
+  useCallback,
+  useRef,
+  useState,
+  type ComponentType,
+  type RefObject,
+} from 'react';
 import type { Session } from '../../../packages/protocol/src/index.ts';
 import { t, useLanguage } from './i18n.ts';
 import './session-tabs.css';
@@ -13,6 +20,7 @@ export type SessionTarget = {
 };
 export type SessionPaneProps = {
   initial?: SessionTarget;
+  beforeClose?: RefObject<(() => void) | null>;
   focused?: boolean;
   workspace?: {
     open: (target: SessionTarget) => void;
@@ -26,6 +34,7 @@ export type SessionPaneProps = {
 };
 type Tab = {
   id: number;
+  beforeClose: RefObject<(() => void) | null>;
   initial?: SessionTarget;
   target?: SessionTarget;
   title: string;
@@ -43,7 +52,7 @@ export function SessionTabs({
   useLanguage();
   const next = useRef(1);
   const [tabs, setTabs] = useState<Tab[]>([
-    { id: 0, title: '', navigation: true },
+    { id: 0, title: '', navigation: true, beforeClose: createRef() },
   ]);
   const [active, setActive] = useState(0);
   const [partner, setPartner] = useState<number>();
@@ -74,6 +83,7 @@ export function SessionTabs({
         ...currentTabs.current,
         {
           id,
+          beforeClose: createRef<() => void>(),
           initial: target,
           target,
           title: target.session?.title || '',
@@ -89,6 +99,7 @@ export function SessionTabs({
     [activate, active, layout],
   );
   const close = (id: number) => {
+    tabs.find((tab) => tab.id === id)?.beforeClose.current?.();
     const remaining = tabs.filter((tab) => tab.id !== id);
     if (!remaining.length) {
       const fresh = next.current++;
@@ -96,7 +107,14 @@ export function SessionTabs({
         host: tabs.find((tab) => tab.id === id)?.target?.host || '',
       };
       setTabs([
-        { id: fresh, title: '', navigation: true, initial, target: initial },
+        {
+          id: fresh,
+          title: '',
+          navigation: true,
+          initial,
+          target: initial,
+          beforeClose: createRef(),
+        },
       ]);
       setActive(fresh);
     } else {
@@ -227,6 +245,7 @@ export function SessionTabs({
             style={{ order: ordered.indexOf(tab.id) * 2 }}
           >
             <Pane
+              beforeClose={tab.beforeClose}
               initial={tab.initial}
               focused={tab.id === active}
               workspace={{

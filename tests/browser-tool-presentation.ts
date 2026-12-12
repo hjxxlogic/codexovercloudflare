@@ -32,10 +32,14 @@ try {
   const fixture = (fn: string) =>
     page.evaluate((name) => (window as any).toolFixture[name](), fn);
   await expect(page.locator('.tool-group')).toHaveCount(1);
+  const summary = page.locator('.tool-group > summary');
+  const preview = summary.locator('.tool-group-preview');
+  await expect(preview).toContainText('等待代理 · 进行中');
   expect(
     await page.evaluate(() => (window as any).toolFixture.requests.length),
   ).toBe(0);
   await page.locator('.tool-group > summary').click();
+  await expect(preview).toBeHidden();
   const file = page.locator('.tool-output[data-event-seq="1"]');
   const mcp = page.locator('.tool-output[data-event-seq="2"]');
   const command = page.locator('.tool-output[data-event-seq="3"]');
@@ -112,6 +116,24 @@ try {
   await file.locator('.file-change > summary').focus();
   await page.keyboard.press('Enter');
   await expect(file.locator('.file-change')).not.toHaveAttribute('open', '');
+  await summary.click();
+  await expect(preview).toContainText('等待代理');
+  await fixture('appendCommand');
+  await expect(preview).toHaveAttribute('title', /^npm run build -- long-path/);
+  await expect(summary).toHaveCSS('text-overflow', 'ellipsis');
+  expect(
+    await summary.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return (
+        node.scrollWidth > node.clientWidth &&
+        node.clientHeight ===
+          parseFloat(style.lineHeight) +
+            parseFloat(style.paddingTop) +
+            parseFloat(style.paddingBottom)
+      );
+    }),
+  ).toBe(true);
+  await summary.screenshot({ path: `${artifacts}/mobile-collapsed.png` });
   expect(errors).toEqual([]);
   expect(external).toEqual([]);
   console.log(

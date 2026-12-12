@@ -197,9 +197,14 @@ export class Channel {
   stream(id: string, frame: unknown) {
     this.send({ type: 'stream', id, frame });
   }
-  end(id: string) {
+  end(id: string, discardIfEmpty = false) {
     this.streams.delete(id);
-    if (!this.closed) this.send({ type: 'close', id });
+    if (!this.closed)
+      this.send({
+        type: 'close',
+        id,
+        ...(discardIfEmpty ? { discardIfEmpty } : {}),
+      });
   }
   close(code = 1006, error?: ChannelError) {
     if (this.closed) return;

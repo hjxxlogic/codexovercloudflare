@@ -155,7 +155,7 @@ class EndpointWebSocket extends EventTarget {
     if (this.readyState === 3) return;
     this.readyState = 3;
     try {
-      this.c.end(this.id);
+      this.c.end(this.id, reason === 'discard-if-empty');
     } catch {
       /* physical link already closed */
     }

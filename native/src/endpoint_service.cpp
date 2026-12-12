@@ -192,11 +192,12 @@ bool EndpointService::receive(const Json &d) {
   }
   return true;
 }
-void EndpointService::detach(const std::string &link, const Stream &stream) {
+void EndpointService::detach(const std::string &link, const Stream &stream, bool discard_if_empty) {
   try {
     if (stream.kind == "controller" && stream.state.contains("control"))
       business_({{"type", "detach"},
                  {"sessionId", stream.session},
+                 {"discardIfEmpty", discard_if_empty},
                  {"epoch", stream.state.at("control").at("connectionGeneration")}});
     if (stream.kind == "history")
       business_({{"type", "history-detached"}, {"route", link + "-" + stream.id}});
@@ -333,8 +334,12 @@ void EndpointService::packet(const std::string &link, const Json &d) {
     auto it = streams.find(id);
     if (it != streams.end()) {
       auto copy = it->second;
+      const bool discard =
+          d.value("discardIfEmpty", false) && copy.kind == "controller" &&
+          copy.state.contains("control") &&
+          can_dispatch(copy.session, copy.state.at("control").at("connectionGeneration"));
       streams.erase(it);
-      detach(link, copy);
+      detach(link, copy, discard);
     }
     return;
   }

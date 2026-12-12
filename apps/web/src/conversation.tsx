@@ -369,6 +369,16 @@ function ToolGroupView({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // Output fragments, plan updates and reasoning can trail the actual call.
+  let lastCall = events[events.length - 1];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const item = (events[i].data as { item?: { type?: string } }).item;
+    if (item?.type && item.type !== 'reasoning' && item.type !== 'plan') {
+      lastCall = events[i];
+      break;
+    }
+  }
+  const preview = eventTitle(lastCall).replace(/\s+/g, ' ').trim();
   return (
     <details
       className="tool-group"
@@ -381,6 +391,12 @@ function ToolGroupView({
       <summary>
         {t('工具调用 ·')} {events.length} {t('项')}
         {events.some(toolFailed) ? t(' · 含失败') : ''}
+        {!open && (
+          <span className="tool-group-preview" title={preview}>
+            {' · '}
+            {preview}
+          </span>
+        )}
       </summary>
       <ToolGroupOpen.Provider value={open}>{children}</ToolGroupOpen.Provider>
     </details>
