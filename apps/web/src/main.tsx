@@ -326,7 +326,12 @@ function App({
   function openSession(session: Session) {
     if (workspace?.activate({ host, project: session.projectId, session }))
       return;
-    if (workspace && selected && selected.id !== session.id) {
+    const continuing =
+      selected?.threadId &&
+      selected.threadId === session.threadId &&
+      (selected.state === 'closed' || selected.state === 'failed') &&
+      session.state === 'ready';
+    if (workspace && selected && selected.id !== session.id && !continuing) {
       workspace.open({ host, project: session.projectId, session });
     } else {
       setTakeover(false);

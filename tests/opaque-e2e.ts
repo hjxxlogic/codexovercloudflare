@@ -550,8 +550,20 @@ try {
     await expect(sidebarRows).toHaveCount(before);
     await page.locator('.session-tab-close').last().click();
     await expect(page.getByLabel('任务内容')).toBeEnabled();
+    await pane.locator('.session-search').fill(session.id);
+    await sidebarRows.locator('button.session').click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await pane
+      .locator('.readonly-hint')
+      .getByRole('button', { name: '继续对话' })
+      .click();
+    await expect(pane.getByLabel('任务内容')).toBeEnabled({ timeout: 15000 });
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.locator('.session-tab-close').last().click();
+    await pane.locator('.session-search').fill('');
     report.checks.push(
       'Direct CW tab open with late identity and empty tab dismissal',
+      'Resume history with one click in the same tab',
     );
     for (const ask of [false, true])
       await checkCollaboration(
