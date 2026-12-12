@@ -46,7 +46,7 @@ private:
   void request(const std::string &, const Json &);
   void stream(const std::string &, Stream &, const Json &);
   void require_access(const std::string &, const std::string & = "");
-  void check_session(const std::string &, const std::string &);
+  void check_session(const std::string &, const std::string &, bool stop_request = false);
   std::string owner(const std::string &) const;
 
 public:

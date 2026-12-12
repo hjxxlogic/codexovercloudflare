@@ -485,12 +485,12 @@ Json Store::session_page(const Json &filters) {
   }
   return {{"data", data}, {"nextCursor", data.size() < rows.size() ? Json(cursor) : Json()}};
 }
-Json Store::get(const std::string &id) {
+Json Store::get(const std::string &id, bool include_deleted) {
   auto r = query("SELECT value FROM sessions WHERE id=?", {id});
   if (r.empty())
     throw Error("SESSION_NOT_FOUND", "Unknown session");
   auto result = Json::parse(r[0]["value"].get<std::string>());
-  if (result.value("deleted", false))
+  if (!include_deleted && result.value("deleted", false))
     throw Error("SESSION_DELETED", "Session was permanently deleted");
   return result;
 }

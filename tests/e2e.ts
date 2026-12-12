@@ -1021,6 +1021,16 @@ try {
     const stopped = await originalRequest(stopPath, {}, stopId);
     assert(!stopped.error, JSON.stringify(stopped.error));
     assert(['closing', 'closed'].includes(stopped.result.state));
+    await wait(async () => {
+      const page = await api(
+        '/sessions?hostId=' + enrolled.hostId + '&paged=true',
+      );
+      return page.data.some(
+        (row: any) => row.id === created.result.id && row.deleted,
+      );
+    }, 'empty session deleted before stop confirmation');
+    const replayedStop = await originalRequest(stopPath, {}, stopId);
+    assert.deepEqual(replayedStop.result, stopped.result);
     const stopConfirmed = await originalRequest(stopPath, {}, stopId, true);
     assert.deepEqual(stopConfirmed.result, { confirmed: true });
     pass(

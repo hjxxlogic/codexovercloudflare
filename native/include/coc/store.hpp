@@ -79,7 +79,7 @@ public:
   void save(const Json &session);
   Json sessions(bool active_only = false);
   Json session_page(const Json &filters);
-  Json get(const std::string &id);
+  Json get(const std::string &id, bool include_deleted = false);
   Json event(const std::string &id, const std::string &type, const Json &data);
   Json observation_event(const std::string &id, const std::string &type, const Json &data);
   Json event_batch(const Json &entries);

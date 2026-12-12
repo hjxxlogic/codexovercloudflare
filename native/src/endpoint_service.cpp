@@ -76,11 +76,14 @@ void EndpointService::require_access(const std::string &link, const std::string 
   if (!permission.empty() && !p.value(permission, false))
     throw Error("FORBIDDEN", "Connection permission does not allow this operation");
 }
-void EndpointService::check_session(const std::string &link, const std::string &id) {
+void EndpointService::check_session(const std::string &link, const std::string &id,
+                                    bool stop_request) {
   require_access(link, "access");
   if (id.rfind(host_ + "~", 0) != 0)
     throw Error("FORBIDDEN", "Session belongs to another host");
-  const auto session = store_.get(id);
+  // A stop may delete an empty session before the client confirms its receipt.
+  // Check host and mode against the tombstone; new execution still requires a live record.
+  const auto session = store_.get(id, stop_request);
   if (session.at("mode") != links_.at(link).identity.at("role"))
     throw Error("FORBIDDEN", "Credential mode mismatch");
 }
@@ -443,7 +446,7 @@ void EndpointService::request(const std::string &link, const Json &d) {
     require_access(link, "access");
     if ((name == "stop" || name == "queue" || name == "approval") && !d.contains("intent"))
       throw Error("UPGRADE_REQUIRED", "Mutation requires persisted original request");
-    check_session(link, session);
+    check_session(link, session, name == "stop");
     if (name == "attach" || name == "takeover") {
       if (args.value("delivery", 0) != 2)
         throw Error("UPGRADE_REQUIRED", "delivery:2 required");
