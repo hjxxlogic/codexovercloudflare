@@ -65,6 +65,12 @@ it('lets a legacy OAuth grant recover without silently broadening its access', a
     input: { ...editable, operation: 'save', projects: { p: true } },
   });
   expect(saved.generation).toBe('gen');
+  const stale = await call('/manage', {
+    input: { ...legacy, operation: 'save', revision: saved.revision },
+  });
+  expect(stale.error.code).toBe('INVALID_REQUEST');
+  expect(stale.error.message).toContain('刷新');
+  expect(await call('/manage', {})).toEqual([saved]);
   expect(await tool('list_projects')).toEqual({
     instance: 'stable',
     projects: [{ id: 'p', name: 'Project' }],

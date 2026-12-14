@@ -72,7 +72,16 @@ export class CollaborationDO extends DurableObject<Env> {
       );
     if (path === '/manage') {
       if (!d.input?.operation) return grants();
-      const input = grantSchema.parse(d.input);
+      const parsed = grantSchema.safeParse(d.input);
+      if (!parsed.success) {
+        if (parsed.error.issues.some((issue) => issue.path[0] === 'projects'))
+          throw new AppError(
+            'INVALID_REQUEST',
+            '项目授权格式无效。请刷新 CW 页面，重新选择项目并勾选「允许访问此项目」后保存。',
+          );
+        throw parsed.error;
+      }
+      const input = parsed.data;
       const old = await store.get<Grant>(key(input.id));
       if ((old?.revision || '') !== input.revision)
         throw new AppError('CONFLICT', 'Reload the current permissions', 409);
