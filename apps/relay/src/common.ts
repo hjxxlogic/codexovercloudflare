@@ -84,10 +84,10 @@ export async function body(req: Request): Promise<any> {
   }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
-export async function digest(s: string) {
+export async function digest(s: string | Uint8Array<ArrayBuffer>) {
   const bytes = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(s),
+    typeof s === 'string' ? new TextEncoder().encode(s) : s,
   );
   return Array.from(new Uint8Array(bytes), (n) =>
     n.toString(16).padStart(2, '0'),

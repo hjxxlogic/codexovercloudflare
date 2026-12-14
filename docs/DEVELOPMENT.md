@@ -153,4 +153,4 @@ C++ 和 TypeScript 均使用两空格缩进。C++ 使用 snake_case 函数、Pas
 
 本地用 `npm run build:web` 后运行 `npx tsx tests/opaque-e2e.ts --agent /path/to/coc-agent`。测试使用临时主机、真实 Worker 与 MCP SDK、Chromium 及模拟 Codex。
 
-`npm run test:opaque` 覆盖 MCP 项目权限、文件传输、工具预览与续读，以及传给模拟 Codex 的执行参数。真实执行需要 Linux 或 macOS、可用的 Codex 沙箱及 PATH 中的 python3。用临时项目分别配置 `workspace-write` 和 `read-only`，授权该临时项目，运行 `print(6*7); open("result.txt","a").write("ok")`，检查两次均输出 42、仅可写模式成功追加。重试相同请求应只追加一次。该操作不调用模型。
+`npm run test:opaque` 覆盖 MCP 项目权限、文件传输、工具预览与续读，以及传给模拟 Codex 的执行参数。文件上传校验使用 Web Crypto，运行 `npm run test:ide-relay` 检查中继打包兼容性。真实执行需要 Linux 或 macOS、可用的 Codex 沙箱及 PATH 中的 python3。用临时项目分别配置 `workspace-write` 和 `read-only`，授权该临时项目，运行 `print(6*7); open("result.txt","a").write("ok")`，检查两次均输出 42、仅可写模式成功追加。重试相同请求应只追加一次。该操作不调用模型。

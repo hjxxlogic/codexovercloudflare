@@ -1,5 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   AppError,
@@ -137,7 +136,7 @@ export async function projectCall(
       'Refresh project list for this host',
       409,
     );
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const sha256 = await digest(new Uint8Array(bytes));
   const uploadId = await digest(JSON.stringify([id, 'upload']));
   const upload = { projectId, uploadId, agentInstance: probe.deliveryInstance };
   // Replaying begin verifies the original path, overwrite flag and digest before
