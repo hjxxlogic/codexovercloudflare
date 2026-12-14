@@ -152,3 +152,5 @@ C++ 和 TypeScript 均使用两空格缩进。C++ 使用 snake_case 函数、Pas
 部署使用 wrangler 配置中的 CollaborationDO 及 OAUTH_KV。生产协议入口为 `https://r.xlogic.cc/mcp`。用 `python3 scripts/configure-mcp-access.py --token-file <令牌文件>` 检查 Access 应用，增加 `--apply` 创建公开协议路径。CoC 登录页和 `/authorize` 保留既有 Access 认证。令牌文件保留在受信机器上。
 
 本地用 `npm run build:web` 后运行 `npx tsx tests/opaque-e2e.ts --agent /path/to/coc-agent`。测试使用临时主机、真实 Worker 与 MCP SDK、Chromium 及模拟 Codex。
+
+`npm run test:opaque` 覆盖 MCP 项目权限、文件传输、工具预览与续读，以及传给模拟 Codex 的执行参数。真实执行需要 Linux 或 macOS、可用的 Codex 沙箱及 PATH 中的 python3。用临时项目分别配置 `workspace-write` 和 `read-only`，授权该临时项目，运行 `print(6*7); open("result.txt","a").write("ok")`，检查两次均输出 42、仅可写模式成功追加。重试相同请求应只追加一次。该操作不调用模型。

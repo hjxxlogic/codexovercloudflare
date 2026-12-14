@@ -2,13 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 import type { AccessDecision } from '../../relay/src/mcp-access.ts';
 type Row = AccessDecision & { grantId: string; name: string };
-const actions = {
-  projects: '查看此主机所有项目的名称和 ID',
-  sessions: '查看此项目的网页会话列表',
-  create: '在此项目新建会话并读写自己创建的会话',
-  read: '读取此会话的历史和审批状态',
-  write: '读取此会话并发送消息',
-};
+export const projectNotice =
+  '授权一次后，协作者可访问此项目所有普通网页会话、创建会话、发送消息、读写文件并在 Codex 沙箱执行任意 Python 代码，直至撤销。沙箱可能允许读取项目外文件。';
 async function readAccess(path: string, signal?: AbortSignal): Promise<Row[]> {
   const rows = await api(path, undefined, signal);
   if (!Array.isArray(rows)) throw new Error('无法读取 MCP 访问请求列表。');
@@ -20,14 +15,15 @@ export function McpAccess({
   request,
   manage = false,
   projects = [],
-  sessions = [],
+  onApproved,
 }: {
   host: string;
   request?: string;
   manage?: boolean;
   projects?: { id: string; name: string }[];
-  sessions?: { id: string; title?: string }[];
+  onApproved?: () => void;
 }) {
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const path = '/hosts/' + host + '/mcp-access';
   const [rows, setRows] = useState<Row[]>([]),
     [loaded, setLoaded] = useState(false),
@@ -61,16 +57,20 @@ export function McpAccess({
   async function decide(row: Row, decision: string) {
     setBusy(true);
     try {
-      await api(path, { id: row.id, grantId: row.grantId, decision });
+      await api(path, {
+        id: row.id,
+        grantId: row.grantId,
+        decision,
+        projectId: row.projectId ?? choices[row.id],
+      });
+      if (decision === 'approve') onApproved?.();
       localStorage.setItem('coc-mcp-grants', crypto.randomUUID());
       window.dispatchEvent(new Event('coc-mcp-grants'));
       setRows(await readAccess(path));
       setMessage(
         decision === 'deny'
           ? '已拒绝请求'
-          : decision === 'revoke'
-            ? '已撤销授权'
-            : '已允许，请返回 MCP 客户端重试原操作',
+          : '已允许，请返回 MCP 客户端重试原操作',
       );
     } catch (e) {
       setMessage(String(e));
@@ -88,41 +88,38 @@ export function McpAccess({
       {visible.map((row) => (
         <fieldset key={row.id} disabled={busy}>
           <legend>{row.name}</legend>
-          <p>{actions[row.action]}</p>
+          <p>{projectNotice}</p>
           {row.projectId && (
             <p>
               项目 {projects.find((p) => p.id === row.projectId)?.name}{' '}
               <code>{row.projectId}</code>
             </p>
           )}
-          {row.sessionId && (
-            <p>
-              会话 {sessions.find((s) => s.id === row.sessionId)?.title}{' '}
-              <code>{row.sessionId}</code>
-            </p>
+          {!row.projectId && (
+            <label>
+              选择授权项目
+              <select
+                value={choices[row.id] ?? ''}
+                onChange={(e) =>
+                  setChoices({ ...choices, [row.id]: e.target.value })
+                }
+              >
+                <option value="">请选择项目</option>
+                {projects.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.name}（{p.id}）
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
-          {row.state === 'pending' ? (
-            <>
-              <button onClick={() => void decide(row, 'temporary')}>
-                临时允许（15 分钟）
-              </button>
-              <button onClick={() => void decide(row, 'permanent')}>
-                永久允许
-              </button>
-              <button onClick={() => void decide(row, 'deny')}>拒绝请求</button>
-            </>
-          ) : (
-            <>
-              <p>
-                {row.expires
-                  ? '有效至 ' + new Date(row.expires).toLocaleString()
-                  : '已永久允许'}
-              </p>
-              <button onClick={() => void decide(row, 'revoke')}>
-                撤销此权限
-              </button>
-            </>
-          )}
+          <button
+            disabled={!row.projectId && !choices[row.id]}
+            onClick={() => void decide(row, 'approve')}
+          >
+            授权此项目
+          </button>
+          <button onClick={() => void decide(row, 'deny')}>拒绝请求</button>
         </fieldset>
       ))}
       {loaded && request && !visible.length && !message && (

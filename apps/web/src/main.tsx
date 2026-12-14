@@ -3243,7 +3243,6 @@ function App({
               host={accessHost}
               request={accessRequest}
               projects={catalogHost === accessHost ? projects : []}
-              sessions={catalogHost === accessHost ? sessions : []}
             />
           </>
         ) : (
@@ -3282,7 +3281,6 @@ function App({
             key={host}
             host={host}
             projects={catalogHost === host ? projects : []}
-            sessions={catalogHost === host ? sessions : []}
             current={selected}
           />
         )}
@@ -3474,7 +3472,6 @@ function App({
                     key={host}
                     host={host}
                     projects={projects}
-                    sessions={sessions}
                     current={selected}
                   />
                 )}

@@ -90,7 +90,7 @@ public:
                           const std::string &state, const std::string &error = "");
   Json replay(const std::string &id, int64_t after);
   Json history(const std::string &id, int64_t before = 0, int64_t after = -1, int version = 2,
-               int64_t generation = -1, const std::string &owner = "");
+               int64_t generation = -1, const std::string &owner = "", bool tool_previews = false);
   Json history_retire(const std::string &session);
   Json retention_cleanup(int64_t time = -1);
   std::string operation_instance();
@@ -111,7 +111,7 @@ public:
                            const std::string &owner = "");
   Json history_recovered_content(const std::string &session, const Json &reference,
                                  const Json &origin, const Json &entry, int64_t offset,
-                                 const std::string &owner = "");
+                                 const std::string &owner = "", bool tool_record = false);
   std::string history_source_recover(const std::string &session, int64_t seq, const Json &origin,
                                      const Json &entry);
 
@@ -147,7 +147,8 @@ public:
   Json history_reference(const std::string &id, int64_t seq);
   Json history_content(const std::string &id, const Json &reference, int64_t offset,
                        const std::string &owner = "");
-  Json content(const std::string &id, int64_t seq, int64_t offset, int64_t revision = -1);
+  Json content(const std::string &id, int64_t seq, int64_t offset, int64_t revision = -1,
+               bool tool_record = false);
   void archive_page(const std::string &id, const Json &events, const Json &cursor);
   Json external_item(const std::string &id, const std::string &turn, Json item,
                      bool historical = false);

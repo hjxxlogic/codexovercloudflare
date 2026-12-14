@@ -4,36 +4,23 @@ import {
   temporaryAccessMs,
 } from '../apps/relay/src/mcp-access.ts';
 import { MemoryStorage } from './helpers/do-state.ts';
-it('checks expiration at use, isolates grants and scopes, and fences expired decision links', async () => {
+it('shares one prompt per project, isolates collaborators and expires denials', async () => {
   vi.useFakeTimers();
   try {
     const store = new MemoryStorage() as unknown as DurableObjectStorage;
-    const scope = { action: 'read', projectId: 'p', sessionId: 'h~s' } as const;
     const access = await AccessRequests.load(store, 'first');
-    const pending = await access.request(scope);
-    await access.decide(pending.accessRequestId, 'temporary');
-    expect(access.allows(scope)).toBe(true);
-    expect(access.allows({ ...scope, action: 'write' })).toBe(false);
-    expect(access.allows({ ...scope, sessionId: 'h~other' })).toBe(false);
-    expect((await AccessRequests.load(store, 'second')).allows(scope)).toBe(
-      false,
-    );
+    const pending = await access.request('p');
+    expect(await access.request('p')).toEqual(pending);
+    expect(await access.request('q')).not.toEqual(pending);
+    expect((await AccessRequests.load(store, 'second')).rows).toEqual([]);
+    await access.deny(pending.accessRequestId);
+    await expect(access.request('p')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
     vi.advanceTimersByTime(temporaryAccessMs);
-    expect(access.allows(scope)).toBe(false);
     const restored = await AccessRequests.load(store, 'first');
-    await expect(
-      restored.decide(pending.accessRequestId, 'permanent'),
-    ).rejects.toMatchObject({ code: 'REQUEST_EXPIRED' });
-    const next = await restored.request(scope);
-    expect(next.accessRequestId).not.toBe(pending.accessRequestId);
-    await restored.decide(next.accessRequestId, 'permanent');
-    await expect(
-      restored.decide(next.accessRequestId, 'temporary'),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
-    vi.advanceTimersByTime(2 * temporaryAccessMs);
-    expect((await AccessRequests.load(store, 'first')).allows(scope)).toBe(
-      true,
-    );
+    expect(() => restored.pending(pending.accessRequestId)).toThrow();
+    expect(await restored.request('p')).not.toEqual(pending);
   } finally {
     vi.useRealTimers();
   }

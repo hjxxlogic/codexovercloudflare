@@ -386,7 +386,7 @@ Json Store::history_source_plan(const std::string &session, int64_t seq, const J
 }
 Json Store::history_recovered_content(const std::string &session, const Json &input,
                                       const Json &origin, const Json &entry, int64_t offset,
-                                      const std::string &owner) {
+                                      const std::string &owner, bool tool_record) {
   const auto reference = history_reference_descriptor(input);
   if (reference.at("sessionId") != session)
     throw Error("FORBIDDEN", "History reference belongs to another session");
@@ -398,9 +398,22 @@ Json Store::history_recovered_content(const std::string &session, const Json &in
   if (plan.at("origin") != origin)
     throw Error("DELIVERY_STATE_MISMATCH", "History source origin changed");
   validate_entry(entry, plan.at("turnId"), plan.at("itemId"));
-  const auto text =
-      recover_history_content(plan.at("event"), entry.at("item"), plan.at("projection"), reference,
-                              plan.at("offset").get<size_t>());
+  auto text = recover_history_content(plan.at("event"), entry.at("item"), plan.at("projection"),
+                                      reference, plan.at("offset").get<size_t>());
+  if (tool_record && plan.at("projection") == "event-v1" &&
+      plan.at("event").at("data").contains("item")) {
+    // A verified command body is stdout only. Restore the retained item metadata
+    // without trusting unverified fields from the current Codex source.
+    if (plan.at("event").at("data").at("item").contains("aggregatedOutput")) {
+      const auto row = query("SELECT json_extract(value,'$.data.item') AS item FROM history "
+                             "WHERE session=? AND seq=?",
+                             {session, reference.at("seq")});
+      auto item = Json::parse(row.at(0).at("item").get<std::string>());
+      item["aggregatedOutput"] = text;
+      text = item.dump();
+    } else
+      text = Json::parse(text).at("data").at("item").dump();
+  }
   const auto page =
       query("SELECT length(?) AS size,substr(?,?+1,4096) AS text", {text, text, offset});
   const auto size = page.at(0).at("size").get<int64_t>();

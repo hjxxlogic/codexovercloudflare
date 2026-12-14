@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mutation, projectTools } from './mcp-project.ts';
 import {
   AppError,
   idSchema,
@@ -35,13 +36,16 @@ export async function collaboration(
   return data;
 }
 const string = z.string().min(1);
-const mutation = {
-  requestId: idSchema.describe(
-    'Stable original request ID. Reuse it when retrying.',
-  ),
-  instance: idSchema.describe('operation instance from list_projects'),
-};
+const contentSchema = z
+  .object({
+    sessionId: string,
+    seq: z.number().int(),
+    offset: z.number().int().nonnegative().default(0),
+    revision: z.number().int().nonnegative().optional(),
+  })
+  .strict();
 const tools = {
+  ...projectTools,
   list_projects: {
     description: 'List authorized projects and the host operation instance.',
     schema: z.object({}).strict(),
@@ -55,7 +59,7 @@ const tools = {
   },
   read_updates: {
     description:
-      'Read session history after an event sequence and check for pending human approvals.',
+      'Read history after a revision and check for pending human approvals. Tool previews are limited to 100 characters. Use read_tool_call with seq and revision for details.',
     schema: z
       .object({
         sessionId: string,
@@ -66,14 +70,12 @@ const tools = {
   read_content: {
     description:
       'Read a retained history event in chunks. Continue with nextOffset.',
-    schema: z
-      .object({
-        sessionId: string,
-        seq: z.number().int().positive(),
-        offset: z.number().int().nonnegative().default(0),
-        revision: z.number().int().nonnegative().optional(),
-      })
-      .strict(),
+    schema: contentSchema,
+  },
+  read_tool_call: {
+    description:
+      'Read the full retained tool item (JSON) or output/progress event (text) using sessionId, seq and revision from read_updates. Concatenate text chunks using nextOffset and the same revision while more is true.',
+    schema: contentSchema,
   },
   send_message: {
     description:
@@ -263,7 +265,7 @@ export async function mcpRoute(
     });
   try {
     const name = rpc.params?.name;
-    if (!Object.hasOwn(tools, name))
+    if (typeof name !== 'string' || !Object.hasOwn(tools, name))
       throw new AppError('INVALID_REQUEST', 'Unknown tool');
     const args = tools[name as keyof typeof tools].schema.parse(
       rpc.params.arguments ?? {},

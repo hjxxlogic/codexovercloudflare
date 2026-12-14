@@ -369,7 +369,7 @@ void EndpointService::request(const std::string &link, const Json &d) {
   if (std::regex_match(path, match,
                        std::regex("/(?:admin/)?hosts/([\\w-]+)/"
                                   "(projects|project-management|thread-management|probe|threads|"
-                                  "files|terminal|configuration|ide-setup|build)"))) {
+                                  "files|python|terminal|configuration|ide-setup|build)"))) {
     if (match[1] != host_)
       throw Error("FORBIDDEN", "Wrong host");
     const auto name = match[2].str();
@@ -406,7 +406,8 @@ void EndpointService::request(const std::string &link, const Json &d) {
       require_access(link, "configuration");
     else if (action != "probe")
       require_access(link, "access");
-    if ((action == "files" || action == "terminal") && identity.at("role") != "web")
+    if ((action == "files" || action == "terminal" || action == "python") &&
+        identity.at("role") != "web")
       throw Error("FORBIDDEN", "Web credential required");
     if (action == "terminal" &&
         (args.value("operation", "") == "read" || args.value("operation", "") == "input" ||

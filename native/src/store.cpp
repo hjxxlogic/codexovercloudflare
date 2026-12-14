@@ -854,7 +854,7 @@ int64_t Store::history_head(const std::string &session) {
   return compact.empty() ? 0 : compact.at(0).at("revision").get<int64_t>();
 }
 Json Store::history(const std::string &id, int64_t before, int64_t after, int version,
-                    int64_t generation, const std::string &owner) {
+                    int64_t generation, const std::string &owner, bool tool_previews) {
   const auto session = query("SELECT value FROM sessions WHERE id=?", {id});
   const auto state =
       session.empty() ? Json::object() : Json::parse(session.at(0).at("value").get<std::string>());
@@ -926,6 +926,18 @@ Json Store::history(const std::string &id, int64_t before, int64_t after, int ve
       if (!proof.empty())
         e["contentReference"] = history_client_reference(id, r["seq"], owner);
     }
+    if (tool_previews && e.contains("contentSeq") && e.value("type", "").rfind("item/", 0) == 0 &&
+        e.at("type") != "item/agentMessage/delta") {
+      // Avoid one remote round trip per large item. Do not launch recovery readers for previews.
+      try {
+        const auto page = content(id, r.at("seq"), 0, r.at("revision"), true);
+        e["toolPreview"] =
+            query("SELECT substr(?,1,101) AS text", {page.at("text")}).at(0).at("text");
+      } catch (const Error &error) {
+        if (error.code != "CONTENT_UNAVAILABLE" && error.code != "INVALID_REQUEST")
+          throw;
+      }
+    }
     auto size = e.dump().size();
     if (events.size() == 200 || bytes + size > 96 * 1024)
       break;
@@ -966,13 +978,27 @@ Json Store::history_inline_text(const std::string &id, int64_t seq) {
     local[0]["text"] = Json::parse(local.at(0).at("external_item").get<std::string>()).dump();
   return local.empty() || !local.at(0).at("text").is_string() ? Json() : local.at(0).at("text");
 }
-Json Store::content(const std::string &id, int64_t seq, int64_t offset, int64_t revision) {
+Json Store::content(const std::string &id, int64_t seq, int64_t offset, int64_t revision,
+                    bool tool_record) {
   if (!query("SELECT 1 FROM history h LEFT JOIN sessions s ON s.id=h.session WHERE "
              "h.session=? AND h.seq=? AND h.retained_at<=? AND "
              "COALESCE(json_extract(s.value,'$.running'),0)=0",
              {id, seq, now() - history_policy_.at("retentionSeconds").get<int64_t>() * 1000})
            .empty())
     throw Error("CONTENT_EXPIRED", "Local history content exceeded its retention deadline");
+  if (tool_record) {
+    const auto rows = query("SELECT json_extract(value,'$.type') AS "
+                            "type,json_extract(value,'$.data.item.type') AS kind "
+                            "FROM history WHERE session=? AND seq=?",
+                            {id, seq});
+    if (rows.empty())
+      throw Error("CONTENT_NOT_FOUND", "Unknown session content");
+    const auto type = rows.at(0).at("type").get<std::string>();
+    const auto kind = rows.at(0).at("kind");
+    if (type.rfind("item/", 0) != 0 || type.rfind("item/agentMessage/", 0) == 0 ||
+        type.rfind("item/userMessage/", 0) == 0 || kind == "agentMessage" || kind == "userMessage")
+      throw Error("INVALID_REQUEST", "Expected a tool event sequence");
+  }
   auto body = query("SELECT bodies.size,bodies.bytes,history.revision,history.recovery FROM bodies "
                     "JOIN history USING(seq) WHERE "
                     "seq=? AND session=?",
@@ -1025,12 +1051,18 @@ Json Store::content(const std::string &id, int64_t seq, int64_t offset, int64_t 
              {id, seq})
            .empty())
     throw Error("CONTENT_UNAVAILABLE", "History descriptor requires its original source body");
+  // Normal content selects command stdout. Tool lookup needs the complete item,
+  // including argv, status and exit code, even when the snapshot was abbreviated.
+  const std::string field =
+      tool_record ? "COALESCE(json_extract(value,'$.data.item'),json_extract(value,'$.data.delta'),"
+                    "json_extract(value,'$.data.message'),json_extract(value,'$.data'))"
+                  : "COALESCE(json_extract(value,'$.data.text'),json_extract(value,'$.data.delta'),"
+                    "json_extract(value,'$.data.item.aggregatedOutput'),value)";
   auto rows =
-      query("WITH content AS (SELECT COALESCE(json_extract(value,'$.data.text'),"
-            "json_extract(value,'$.data.delta'),json_extract(value,'$.data.item.aggregatedOutput'),"
-            "value) AS text,revision "
-            "FROM history WHERE session=? AND seq=?) "
-            "SELECT substr(text,?+1,4096) AS text,length(text) AS size,revision FROM content",
+      query("WITH content AS (SELECT " + field +
+                " AS text,revision "
+                "FROM history WHERE session=? AND seq=?) "
+                "SELECT substr(text,?+1,4096) AS text,length(text) AS size,revision FROM content",
             {id, seq, offset});
   if (rows.empty())
     throw Error("CONTENT_NOT_FOUND", "Unknown session content");

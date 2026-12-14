@@ -21,7 +21,9 @@ export type OperationIntent = z.infer<typeof operationIntentSchema>;
 // identity. Beginning/publishing an upload requires the HTTP original ledger.
 export function operationWrite(action: string, data: { operation?: string }) {
   return (
-    ['create', 'stop', 'queue', 'answer', 'threadManage'].includes(action) ||
+    ['create', 'stop', 'queue', 'answer', 'threadManage', 'python'].includes(
+      action,
+    ) ||
     (action === 'projectManage' &&
       !['list', 'browse'].includes(data.operation || '')) ||
     (action === 'files' &&
@@ -631,6 +633,22 @@ export const terminalStreamServerSchema = z.discriminatedUnion('type', [
 export const controlCommandSchema = z.discriminatedUnion('action', [
   control('probe', z.object({})),
   control(
+    'python',
+    z.object({
+      projectId: idSchema,
+      owner: z.string().regex(/^[a-f0-9]{64}$/),
+      code: z
+        .string()
+        .min(1)
+        .max(32000)
+        .refine(
+          (value) =>
+            !value.includes('\0') &&
+            new TextEncoder().encode(value).length <= 32000,
+        ),
+    }),
+  ),
+  control(
     'terminal',
     z.intersection(
       terminalCommandSchema,
@@ -700,6 +718,7 @@ export const controlCommandSchema = z.discriminatedUnion('action', [
       sessionId: sessionIdSchema,
       mode: z.enum(['web', 'cli']),
       after: sequenceSchema.nonnegative().optional(),
+      toolPreviews: z.boolean().optional(),
     }),
   ),
   control('stop', z.object({ sessionId: sessionIdSchema })),
@@ -775,6 +794,8 @@ export const controlCommandSchema = z.discriminatedUnion('action', [
         offset: sequenceSchema.nonnegative().optional(),
         revision: sequenceSchema.nonnegative().optional(),
         reference: historyReferenceSchema.optional(),
+        toolRecord: z.boolean().optional(),
+        toolPreviews: z.boolean().optional(),
       })
       .refine((v) =>
         v.operation === 'content'

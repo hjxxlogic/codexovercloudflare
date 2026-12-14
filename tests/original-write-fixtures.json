@@ -1,4 +1,5 @@
 [
+  { "action": "python", "data": {}, "write": true },
   {
     "action": "create",
     "data": {},

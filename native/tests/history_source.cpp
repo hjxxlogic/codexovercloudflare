@@ -828,6 +828,17 @@ void inline_cache_cases() {
         }
         if (retained != expected)
           throw std::runtime_error("Inline eviction removed non-body tool metadata");
+        std::string record;
+        for (int64_t offset = 0;;) {
+          const auto page =
+              store.history_recovered_content(session, reference, origin, entry, offset, "", true);
+          record += page.at("text").get<std::string>();
+          if (!page.at("more").get<bool>())
+            break;
+          offset = page.at("nextOffset");
+        }
+        if (Json::parse(record) != item)
+          throw std::runtime_error("Tool lookup did not reconstruct the complete original item");
       }
       rejects_source([&] { store.history_content(session, reference, 0); }, "CONTENT_UNAVAILABLE");
       if (store.history_source_recover(session, event.at("seq"), origin, entry) != original_body ||

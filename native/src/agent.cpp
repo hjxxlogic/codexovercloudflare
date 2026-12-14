@@ -1287,7 +1287,7 @@ public:
                                {"submitted", approval.submitted},
                                {"unsupported", approval.unsupported}});
       Json history = {{"sessionId", id}, {"operation", "page"}};
-      for (const auto *field : {"after", "historyVersion", "snapshotGeneration"})
+      for (const auto *field : {"after", "historyVersion", "snapshotGeneration", "toolPreviews"})
         if (d.contains(field))
           history[field] = d.at(field);
       if (d.contains("owner"))
@@ -1344,13 +1344,19 @@ public:
             throw Error("INVALID_REQUEST", "History query must match its immutable reference");
           read_history_content(id, d, done);
         } else {
-          read_history_content(id, d, done);
+          read_history_content(id, d,
+                               [done, tool = d.value("toolRecord", false)](Json page, Json error) {
+                                 if (tool && error.is_null())
+                                   page["toolRecord"] = true;
+                                 done(page, error);
+                               });
         }
         return;
       }
-      auto page = store_.history(id, d.value("before", int64_t(0)), d.value("after", int64_t(-1)),
-                                 d.value("historyVersion", 2),
-                                 d.value("snapshotGeneration", int64_t(-1)), d.value("owner", ""));
+      auto page =
+          store_.history(id, d.value("before", int64_t(0)), d.value("after", int64_t(-1)),
+                         d.value("historyVersion", 2), d.value("snapshotGeneration", int64_t(-1)),
+                         d.value("owner", ""), d.value("toolPreviews", false));
       if (d.contains("after") || s.value("archiveDone", true)) {
         done(page, nullptr);
         return;
@@ -1385,6 +1391,48 @@ public:
       validate_terminal(d);
       done(terminals_.request(d, p.at("path")), nullptr);
       return;
+    }
+    if (action == "python") {
+#if defined(__linux__) || defined(__APPLE__)
+      const auto cwd = project(d.at("projectId")).at("path").get<std::string>();
+      const auto code = d.at("code").get<std::string>();
+      if (operation_key.empty() || code.empty() || code.size() > 32000 ||
+          code.find('\0') != std::string::npos)
+        throw Error("INVALID_REQUEST", "Expected 1 to 32000 bytes of Python source without NUL");
+      Json policy = {{"type", "readOnly"}, {"networkAccess", false}};
+      if (config_.at("sandbox") == "workspace-write")
+        policy = {{"type", "workspaceWrite"},
+                  {"networkAccess", false},
+                  {"excludeSlashTmp", true},
+                  {"excludeTmpdirEnvVar", true}};
+      // Standalone Codex execution. No client-supplied executable, cwd, policy or RPC.
+      const Json params = {{"command", Json::array({"python3", "-I", "-c", code})},
+                           {"cwd", cwd},
+                           {"sandboxPolicy", policy},
+                           {"timeoutMs", 10000},
+                           {"outputBytesCap", 8192}};
+      auto process = std::make_shared<CodexProcess>(
+          io_, config_, cwd, [](Json) {}, [] {}, CodexProcessRole::reader);
+      process->start();
+      process->initialize([process, params, done](Json, Json error) {
+        if (!error.is_null()) {
+          process->close();
+          done(nullptr, error);
+          return;
+        }
+        process->request("command/exec", params, [process, done](Json result, Json failure) {
+          process->close();
+          if (failure.is_null() && (!result.is_object() || !result.contains("exitCode") ||
+                                    !result["exitCode"].is_number_integer() ||
+                                    !result["stdout"].is_string() || !result["stderr"].is_string()))
+            failure = {{"code", "INVALID_FRAME"}, {"message", "Invalid Codex execution result"}};
+          done(result, failure);
+        });
+      });
+      return;
+#else
+      throw Error("UNSUPPORTED_ACTION", "Codex Python sandbox requires Linux or macOS");
+#endif
     }
     if (action == "files") {
       validate_workspace_upload(d, store_.delivery_instance());
@@ -2259,7 +2307,8 @@ public:
       auto result =
           query.contains("reference")
               ? store_.history_content(id, query.at("reference"), offset, query.value("owner", ""))
-              : store_.content(id, query.at("seq"), offset, query.value("revision", int64_t(-1)));
+              : store_.content(id, query.at("seq"), offset, query.value("revision", int64_t(-1)),
+                               query.value("toolRecord", false));
       done(result, nullptr);
       return;
     } catch (const Error &error) {
@@ -2295,7 +2344,8 @@ public:
     try {
       process->start();
       process->initialize([this, id, plan, reference, offset, process, home, cwd, policy,
-                           owner = query.value("owner", ""), complete](Json, Json error) {
+                           owner = query.value("owner", ""),
+                           tool = query.value("toolRecord", false), complete](Json, Json error) {
         if (!error.is_null()) {
           complete(nullptr, error);
           return;
@@ -2304,7 +2354,7 @@ public:
           read_history_source(
               process, home, plan.at("threadId"), cwd, plan.at("turnId"), plan.at("itemId"),
               policy.at("readPageMaxBytes"),
-              [this, id, reference, offset, complete, owner](Json source, Json error) {
+              [this, id, reference, offset, complete, owner, tool](Json source, Json error) {
                 if (!error.is_null()) {
                   complete(nullptr, error);
                   return;
@@ -2312,7 +2362,7 @@ public:
                 Json page;
                 try {
                   page = store_.history_recovered_content(id, reference, source.at("origin"),
-                                                          source.at("entry"), offset, owner);
+                                                          source.at("entry"), offset, owner, tool);
                 } catch (const std::exception &failure) {
                   complete(nullptr, error_data(failure));
                   return;

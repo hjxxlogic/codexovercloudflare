@@ -1,20 +1,14 @@
 import { useState, useEffect } from 'react';
-import { McpAccess } from './mcp-access.tsx';
+import { McpAccess, projectNotice } from './mcp-access.tsx';
 import { api } from './api.ts';
 import type { Session } from '../../../packages/protocol/src/index.ts';
 
-type Level = 'none' | 'read' | 'write';
-type Rules = {
-  create: boolean;
-  default: Level;
-  sessions: Record<string, Level>;
-};
 type Grant = {
   id: string;
   name: string;
   revision: string;
   ask?: boolean;
-  projects: Record<string, Rules>;
+  projects: Record<string, true>;
 };
 const empty = (): Grant => ({
   id: crypto.randomUUID(),
@@ -22,33 +16,6 @@ const empty = (): Grant => ({
   revision: '',
   projects: {},
 });
-const labels = { none: '无权访问', read: '只读', write: '可交互' };
-function LevelSelect({
-  label,
-  value,
-  onChange,
-  inherit = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (level: string) => void;
-  inherit?: boolean;
-}) {
-  return (
-    <label>
-      {label}
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {inherit && <option value="">使用项目规则</option>}
-        {Object.entries(labels).map(([id, text]) => (
-          <option key={id} value={id}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 async function readGrants(path: string): Promise<Grant[]> {
   const rows = await api(path);
   if (!Array.isArray(rows)) throw new Error('无法读取 MCP 协作者列表。');
@@ -58,18 +25,15 @@ async function readGrants(path: string): Promise<Grant[]> {
 export function Collaborators({
   host,
   projects,
-  sessions,
   current,
 }: {
   host: string;
   projects: { id: string; name: string }[];
-  sessions: Session[];
   current?: Session;
 }) {
   const request = new URLSearchParams(location.search).get('mcp_request');
   const [open, setOpen] = useState(!!request);
   const [loaded, setLoaded] = useState(false);
-  const [directory, setDirectory] = useState<Session[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [grant, setGrant] = useState<Grant>(empty);
   const [busy, setBusy] = useState(false),
@@ -84,23 +48,11 @@ export function Collaborators({
   );
   const path = '/hosts/' + host + '/collaborators';
   const selectedProject = projectId || projects[0]?.id || '';
-  const rule = grant.projects[selectedProject];
+  const rule = grant.projects[selectedProject] === true;
   const clean =
     !!grant.revision &&
     JSON.stringify(grant) ===
       JSON.stringify(grants.find((g) => g.id === grant.id));
-  const visibleSessions = new Map(
-    sessions
-      .concat(directory)
-      .concat(current ? [current] : [])
-      .filter(
-        (s) =>
-          s.projectId === selectedProject && s.mode === 'web' && !s.external,
-      )
-      .map((s) => [s.id, s.title || s.id]),
-  );
-  for (const id of Object.keys(rule?.sessions ?? {}))
-    if (!visibleSessions.has(id)) visibleSessions.set(id, id);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -128,37 +80,9 @@ export function Collaborators({
       active = false;
     };
   }, [path, open, request]);
-  useEffect(() => {
-    setDirectory([]);
-    if (!open || !selectedProject) return;
-    const controller = new AbortController();
-    async function load() {
-      let cursor = '';
-      do {
-        const query = new URLSearchParams({
-          hostId: host,
-          projectId: selectedProject,
-          paged: 'true',
-          cursor,
-        });
-        const page = await api(
-          '/sessions?' + query,
-          undefined,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setDirectory((rows) => rows.concat(page.data));
-        cursor = page.nextCursor;
-      } while (cursor);
-    }
-    load().catch((e) => {
-      if (!controller.signal.aborted) setMessage(String(e));
-    });
-    return () => controller.abort();
-  }, [host, open, selectedProject]);
-  function updateRule(next?: Rules) {
+  function updateRule(next: boolean) {
     const updated = { ...grant.projects };
-    if (next) updated[selectedProject] = next;
+    if (next) updated[selectedProject] = true;
     else delete updated[selectedProject];
     setGrant({ ...grant, projects: updated });
   }
@@ -208,7 +132,14 @@ export function Collaborators({
           key={host}
           host={host}
           projects={projects}
-          sessions={sessions}
+          onApproved={() => {
+            void readGrants(path)
+              .then((rows) => {
+                setGrants(rows);
+                setGrant(rows.find((row) => row.id === grant.id) ?? grant);
+              })
+              .catch((e) => setMessage(String(e)));
+          }}
           manage={open}
         />
       )}
@@ -281,23 +212,17 @@ export function Collaborators({
               未预授权的访问在 CW 询问
             </label>
             {grants.find((g) => g.id === grant.id)?.ask && !grant.ask && (
-              <p>保存后将撤销此协作者通过访问请求获得的权限。</p>
+              <p>
+                关闭询问后，已授权的项目仍可访问。如需撤销，请取消勾选项目并保存。
+              </p>
             )}
             <p>
-              授权项目：
-              {Object.entries(grant.projects)
-                .map(
-                  ([id, r]) =>
-                    (projects.find((p) => p.id === id)?.name || id) +
-                    '（' +
-                    labels[r.default] +
-                    (r.create ? '，可新建' : '') +
-                    '，' +
-                    Object.keys(r.sessions).length +
-                    ' 项会话覆盖）',
-                )
+              已授权项目{' '}
+              {Object.keys(grant.projects)
+                .map((id) => projects.find((p) => p.id === id)?.name || id)
                 .join('、') || '无'}
             </p>
+            <p>{projectNotice}</p>
             <label>
               编辑项目
               <select
@@ -316,49 +241,10 @@ export function Collaborators({
                 <input
                   type="checkbox"
                   checked={!!rule}
-                  onChange={(e) =>
-                    updateRule(
-                      e.target.checked
-                        ? { default: 'none', create: false, sessions: {} }
-                        : undefined,
-                    )
-                  }
+                  onChange={(e) => updateRule(e.target.checked)}
                 />
                 允许访问此项目
               </label>
-            )}
-            {rule && (
-              <>
-                <LevelSelect
-                  label="已有及今后的会话"
-                  value={rule.default}
-                  onChange={(v) => updateRule({ ...rule, default: v as Level })}
-                />
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={rule.create}
-                    onChange={(e) =>
-                      updateRule({ ...rule, create: e.target.checked })
-                    }
-                  />
-                  允许新建会话并参与自己创建的会话
-                </label>
-                {Array.from(visibleSessions, ([id, title]) => (
-                  <LevelSelect
-                    key={id}
-                    label={title}
-                    inherit
-                    value={rule.sessions[id] || ''}
-                    onChange={(v) => {
-                      const overrides = { ...rule.sessions };
-                      if (v) overrides[id] = v as Level;
-                      else delete overrides[id];
-                      updateRule({ ...rule, sessions: overrides });
-                    }}
-                  />
-                ))}
-              </>
             )}
             <button
               type="button"

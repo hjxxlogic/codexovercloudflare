@@ -140,6 +140,20 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     };
   if (m.method === 'initialize' && process.argv.includes('--proxy-env'))
     result.environment = proxyEnvironment();
+  if (m.method === 'command/exec') {
+    const { command, cwd, sandboxPolicy, timeoutMs, outputBytesCap } = m.params;
+    result = {
+      exitCode: 0,
+      stdout: JSON.stringify({
+        command,
+        project: cwd === process.cwd(),
+        sandboxPolicy,
+        timeoutMs,
+        outputBytesCap,
+      }),
+      stderr: '',
+    };
+  }
   if (m.method === 'thread/start')
     result = {
       thread: {
@@ -389,6 +403,21 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       send({ method: 'test/staleCompletionProcessed', params: {} });
     }
 
+    if (text === 'MCP shared message')
+      send({
+        method: 'item/completed',
+        params: {
+          turnId: 'turn-' + turn,
+          item: {
+            id: 'mcp-preview',
+            type: 'commandExecution',
+            command: 'echo retained-command',
+            aggregatedOutput: '中🌍'.repeat(3000) + 'end-of-output',
+            exitCode: 0,
+            status: 'completed',
+          },
+        },
+      });
     if (text === 'shared scrollback fixture') {
       for (let index = 0; index < 40; index++)
         send({

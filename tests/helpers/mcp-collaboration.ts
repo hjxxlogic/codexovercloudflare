@@ -61,8 +61,6 @@ export async function checkCollaboration(
   else {
     await consent.getByLabel('名称', { exact: true }).fill('测试协作者');
     await consent.getByLabel('允许访问此项目').check();
-    await consent.getByLabel('允许新建会话并参与自己创建的会话').check();
-    await consent.getByLabel('已有及今后的会话').selectOption('write');
     await consent.getByRole('button', { name: '保存权限' }).click();
     await consent.getByRole('button', { name: '允许此客户端访问' }).click();
   }
@@ -136,44 +134,44 @@ export async function checkCollaboration(
       const review = await page.context().newPage();
       try {
         await review.goto(pending.confirmationUrl);
-        await review.getByText('查看此主机所有项目的名称和 ID').waitFor();
-        await review
-          .getByRole('button', { name: '临时允许（15 分钟）' })
-          .click();
-        await review.getByText(/有效至/).waitFor();
+        await review.getByLabel('选择授权项目').selectOption('project');
+        await review.getByRole('button', { name: '授权此项目' }).click();
+        await review.getByText(/已允许，请返回/).waitFor();
         const catalog = await tool('list_projects');
         assert(catalog.projects.some((p: any) => p.id === 'project'));
-        const read = await tool('read_updates', { sessionId }, true);
-        await review.goto(read.confirmationUrl);
-        await review.getByText(sessionId, { exact: true }).waitFor();
-        await review.getByRole('button', { name: '永久允许' }).click();
-        await review.getByText('已永久允许').waitFor();
+        const file = { projectId: 'project', path: 'mcp-test.txt' };
+        assert.equal((await tool('read_file', file)).content, 'updated');
         assert.equal(
           (await tool('read_updates', { sessionId })).state,
           'ready',
         );
-        const message = {
-          sessionId,
-          instance: catalog.instance,
-          requestId: randomUUID(),
-          text: 'declined message',
-        };
-        const write = await tool('send_message', message, true);
-        await review.goto(write.confirmationUrl);
+        assert.equal(
+          (
+            await tool('python_exec', {
+              projectId: 'project',
+              code: 'print(42)',
+              instance: catalog.instance,
+              requestId: randomUUID(),
+            })
+          ).exitCode,
+          0,
+        );
+        const [saved] = await manage({});
+        const grant = await manage({
+          ...saved,
+          projects: {},
+          operation: 'save',
+        });
+        const next = await tool('read_file', file, true);
+        assert.equal(next.code, 'ACCESS_CONFIRMATION_REQUIRED');
+        assert.deepEqual(await tool('read_updates', { sessionId }, true), next);
+        await review.goto(next.confirmationUrl);
         await review.getByRole('button', { name: '拒绝请求' }).click();
         await review.getByText('已拒绝请求', { exact: true }).waitFor();
         assert.equal(
-          (await tool('send_message', message, true)).code,
+          (await tool('list_sessions', { projectId: 'project' }, true)).code,
           'FORBIDDEN',
         );
-        await review.goto(read.confirmationUrl);
-        await review.getByRole('button', { name: '撤销此权限' }).click();
-        await review.getByText('已撤销授权').waitFor();
-        assert.equal(
-          (await tool('read_updates', { sessionId }, true)).code,
-          'ACCESS_CONFIRMATION_REQUIRED',
-        );
-        const [grant] = await manage({});
         await manage({ ...grant, operation: 'remove' });
         assert.equal((await tool('list_projects', {}, true)).code, 'FORBIDDEN');
       } finally {
@@ -187,12 +185,93 @@ export async function checkCollaboration(
       ['project'],
     );
     const write = { instance: catalog.instance, requestId: randomUUID() };
+    const file = { projectId: 'project', path: 'mcp-test.txt' };
+    const createFile = { ...file, content: '文件 🌍', ...write };
+    const execute = {
+      projectId: 'project',
+      code: 'print("🌍")',
+      instance: write.instance,
+      requestId: randomUUID(),
+    };
+    assert.equal(
+      (await tool('read_file', { ...file, projectId: 'other' }, true)).code,
+      'FORBIDDEN',
+    );
+    const written = await tool('write_file', createFile);
+    assert.equal(written.state, 'completed');
+    assert.deepEqual(await tool('write_file', createFile), written);
+    assert.equal((await tool('read_file', file)).content, createFile.content);
+    assert.equal(
+      (await tool('read_file', { ...file, path: '../outside' }, true)).code,
+      'INVALID_PATH',
+    );
+    assert.equal(
+      (await tool('write_file', { ...createFile, content: 'changed' }, true))
+        .code,
+      'IDEMPOTENCY_CONFLICT',
+    );
+    assert.equal(
+      (
+        await tool(
+          'write_file',
+          { ...createFile, requestId: randomUUID() },
+          true,
+        )
+      ).code,
+      'FILE_EXISTS',
+    );
+    await tool('write_file', {
+      ...createFile,
+      requestId: randomUUID(),
+      overwrite: true,
+      content: 'updated',
+    });
+    assert.equal((await tool('read_file', file)).content, 'updated');
+    const execution = await tool('python_exec', execute);
+    assert.deepEqual(JSON.parse(execution.stdout), {
+      command: ['python3', '-I', '-c', execute.code],
+      project: true,
+      sandboxPolicy: {
+        type: 'workspaceWrite',
+        networkAccess: false,
+        excludeSlashTmp: true,
+        excludeTmpdirEnvVar: true,
+      },
+      timeoutMs: 10000,
+      outputBytesCap: 8192,
+    });
+    assert.deepEqual(await tool('python_exec', execute), execution);
+    assert.equal(
+      (await tool('python_exec', { ...execute, code: 'print(0)' }, true)).code,
+      'IDEMPOTENCY_CONFLICT',
+    );
     const args = { sessionId, text: 'MCP shared message', ...write };
     assert.deepEqual(
       await tool('send_message', args),
       await tool('send_message', args),
     );
     await page.getByText('echo: MCP shared message', { exact: true }).waitFor();
+    const events = (await tool('read_updates', { sessionId })).history.events;
+    const record = events.find(
+      (event: any) => event.data?.itemId === 'mcp-preview',
+    );
+    assert(record);
+    assert.equal(Array.from(record.data.preview).length, 100);
+    assert(!JSON.stringify(record).includes('end-of-output'));
+    const lookup = { sessionId, seq: record.seq, revision: record.revision };
+    const firstChunk = await tool('read_tool_call', lookup);
+    assert(firstChunk.more);
+    const lastChunk = await tool('read_tool_call', {
+      ...lookup,
+      offset: firstChunk.nextOffset,
+    });
+    const item = JSON.parse(firstChunk.text + lastChunk.text);
+    assert.equal(item.command, 'echo retained-command');
+    assert.equal(item.aggregatedOutput, '中🌍'.repeat(3000) + 'end-of-output');
+    assert.equal(
+      record.data.preview,
+      Array.from(firstChunk.text).slice(0, 100).join(''),
+    );
     const composer = page.locator('form.composer');
     const input = composer.getByRole('textbox', { name: '任务内容' });
     await expect(composer.getByLabel(/Context 剩余/)).toBeVisible();
@@ -343,19 +422,22 @@ export async function checkCollaboration(
       )
       .toBe(true);
     const [grant] = await manage({});
-    const rules = grant.projects.project;
-    rules.default = 'none';
-    rules.create = false;
-    rules.sessions[sessionId] = 'read';
-    const changed = await manage({ ...grant, operation: 'save' });
-    assert.equal((await tool('send_message', args, true)).code, 'FORBIDDEN');
-    assert.equal((await tool('start_session', create, true)).code, 'FORBIDDEN');
-    assert.equal((await tool('read_updates', { sessionId })).state, 'ready');
     assert(
       (await tool('list_sessions', { projectId: 'project' })).sessions.some(
-        (s: any) => s.id === started.id && s.access === 'write',
+        (s: any) => s.id === started.id,
       ),
     );
+    const changed = await manage({ ...grant, projects: {}, operation: 'save' });
+    for (const [name, input] of [
+      ['send_message', args],
+      ['read_updates', { sessionId }],
+      ['read_tool_call', lookup],
+      ['start_session', create],
+      ['read_file', file],
+      ['write_file', createFile],
+      ['python_exec', execute],
+    ] as const)
+      assert.equal((await tool(name, input, true)).code, 'FORBIDDEN');
     await manage({ ...changed, operation: 'remove' });
     assert.equal((await tool('list_projects', {}, true)).code, 'FORBIDDEN');
   } finally {
