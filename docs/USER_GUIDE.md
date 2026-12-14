@@ -949,6 +949,10 @@ Agent、CLI、网页和 Worker 需要配套升级。保留原 relayUrl、配置�
 
 在 CW 侧栏「MCP 协作者」中选择项目，勾选「允许访问此项目」并保存即可预授权。取消勾选并保存可撤销整个项目权限，包括通过访问请求获得的权限。关闭询问保留已授权项目。删除协作者会撤销其在此主机的全部项目权限。旧版会话级和细分授权需重新确认项目。
 
+若 `list_projects` 返回 `PROJECT_AUTHORIZATION_REQUIRED`，请用原授权账号打开返回的 `confirmationUrl`。链接会定位到原主机和协作者，需手动选择目标项目，勾选「允许访问此项目」并保存。返回原 MCP 连接重试即可。原因 `legacy` 表示旧版授权需要重新确认，`unassigned` 表示尚未授权项目，`unavailable` 表示授权 ID 与当前项目目录没有交集。若启用了按需询问，则沿用 `ACCESS_CONFIRMATION_REQUIRED` 确认流程。链接本身不授予权限。
+
+用 `list_projects` 的 `projects[].id` 作为 `list_sessions` 和 `read_file` 的 `projectId`。读取文件还需提供相对路径 `path`。用 `list_sessions` 的 `sessions[].id` 作为 `read_updates` 的完整 `sessionId`，保留主机前缀和 `~`。工具错误在文本的 `code` 和 `structuredContent.error_code` 中提供同一错误码。`INVALID_REQUEST` 提示需要检查的字段，`FORBIDDEN` 表示访问被拒绝。Agent 升级后 `instance` 可以保持不变。
+
 `list_projects` 返回授权项目和主机的 `instance`。`list_sessions` 支持按项目分页。`start_session` 支持可选首条消息。`send_message` 在运行中将消息排队。写请求使用唯一 `requestId`，遇到响应中断时用相同参数重试。`read_updates` 返回会话历史和等待审批状态，用 `after` 传入上次的修订游标增量读取。使用 `read_content` 和返回的 `nextOffset` 分块读取长正文。
 
 MCP 历史中每条工具事件的 `data.preview` 最多包含前 100 个 Unicode 码点。工具项预览来自 JSON，输出和进度预览来自正文。若本地正文已被回收，预览可能为空。用 `read_tool_call` 传入 `sessionId`、事件的 `seq` 和 `revision` 查询保留的完整记录。将每页 `text` 拼接，遇到 `more: true` 就用 `nextOffset` 作为下一次的 `offset`。工具项拼完后可按 JSON 解析。开始、输出和完成事件各有自己的序号，按 `itemId` 关联。版本变化后从头读取新版本。预览不影响 CW 网页展示。

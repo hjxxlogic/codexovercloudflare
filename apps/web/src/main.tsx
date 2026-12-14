@@ -140,9 +140,11 @@ function App({
 }: SessionPaneProps) {
   const accessSearch = new URLSearchParams(location.search);
   const accessHost = accessSearch.get('mcp_access'),
-    accessRequest = accessSearch.get('request');
+    accessRequest = accessSearch.get('request'),
+    accessGrant = accessSearch.get('collaborator');
   const mcpConsent = accessSearch.has('mcp_request');
-  const reviewingAccess = !!(accessHost && accessRequest) || mcpConsent;
+  const reviewingAccess =
+    !!(accessHost && (accessRequest || accessGrant)) || mcpConsent;
   const domId = useId();
   const language = useLanguage();
   const theme = useThemePreference();
@@ -511,11 +513,15 @@ function App({
       if (remembered && !available.some((h: any) => h.id === remembered))
         rememberHost('');
       setHost((current) =>
-        available.some((h: any) => h.id === current)
-          ? current
-          : available.some((h: any) => h.id === remembered)
-            ? remembered
-            : '',
+        accessHost &&
+        (accessRequest || accessGrant) &&
+        available.some((h: any) => h.id === accessHost)
+          ? accessHost
+          : available.some((h: any) => h.id === current)
+            ? current
+            : available.some((h: any) => h.id === remembered)
+              ? remembered
+              : '',
       );
     } else {
       report(results[0].reason);
@@ -3231,7 +3237,13 @@ function App({
       )}
     </form>
   );
-  if (accessHost && accessRequest && focused && mode === 'cw' && logged) {
+  if (
+    accessHost &&
+    (accessRequest || accessGrant) &&
+    focused &&
+    mode === 'cw' &&
+    logged
+  ) {
     const target = hosts.find((h) => h.id === accessHost);
     return (
       <main className="mcp-consent">
@@ -3239,11 +3251,20 @@ function App({
         {target ? (
           <>
             <p>主机 {target.name || accessHost}</p>
-            <McpAccess
-              host={accessHost}
-              request={accessRequest}
-              projects={catalogHost === accessHost ? projects : []}
-            />
+            {accessRequest ? (
+              <McpAccess
+                host={accessHost}
+                request={accessRequest}
+                projects={catalogHost === accessHost ? projects : []}
+              />
+            ) : (
+              <Collaborators
+                key={accessHost}
+                host={accessHost}
+                targetGrant={accessGrant!}
+                projects={catalogHost === accessHost ? projects : []}
+              />
+            )}
           </>
         ) : (
           <p>请选择有权访问此主机的账号登录。</p>

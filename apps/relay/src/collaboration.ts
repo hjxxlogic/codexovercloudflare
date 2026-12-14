@@ -164,10 +164,22 @@ export class CollaborationDO extends DurableObject<Env> {
     const call = (path: string) => endpointCall(channel, path);
     try {
       if (name === 'list_projects') {
+        if (!grant) return denied();
         const projects = await call('/hosts/' + host + '/projects');
+        const visible = projects.filter((p: any) => allowed(grant, p.id));
+        if (!visible.length) {
+          if (grant.ask) return ask();
+          const rules = Object.values(grant.projects);
+          return {
+            code: 'PROJECT_AUTHORIZATION_REQUIRED',
+            reason: rules.some((rule) => typeof rule === 'object')
+              ? 'legacy'
+              : rules.length
+                ? 'unavailable'
+                : 'unassigned',
+          };
+        }
         const probe = await call('/hosts/' + host + '/probe');
-        const visible = projects.filter((p: any) => allowed(grant!, p.id));
-        if (grant?.ask && !visible.length) return ask();
         return {
           instance: probe.operationInstance,
           projects: visible.map((p: any) => ({ id: p.id, name: p.name })),

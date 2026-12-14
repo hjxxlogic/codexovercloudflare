@@ -1,5 +1,9 @@
 # 测试说明
 
+## MCP 项目授权恢复
+
+`tests/mcp-project-access.test.ts` 用旧版协作者对象复现项目被过滤，验证重新授权保留代次、已移除项目不可见、OAuth 用户不一致和管理员角色均不能绕过授权。`npm run test:opaque` 在列项目失败后用 Chromium 打开恢复链接，手动保存授权，再用同一 SDK 连接列项目、列会话、读取历史和文件。检查缺参数与无权限响应保留不同的结构化错误码。测试未使用用户的 ChatGPT 令牌。
+
 ## CW 的 MCP 项目工具和历史
 
 本地 `npm run test:opaque` 使用真实 Worker、Chromium、MCP SDK、原生 Agent 和模拟 Codex，验证项目一次授权、跨项目拒绝和撤销后各工具拒绝访问、文件创建和显式覆盖、路径越界拒绝、原请求去重和冲突、沙箱参数，以及含中文和表情的长命令输出从 100 字符预览到完整记录的分页拼接。原生 `native-history-source` 验证缓存回收后的命令、文件变更和 MCP 调用记录重建。Vitest 覆盖 Unicode 边界和二进制读取。

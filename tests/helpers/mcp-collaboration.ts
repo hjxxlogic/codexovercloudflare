@@ -125,6 +125,11 @@ export async function checkCollaboration(
         (response.content as { text: string }[])[0].text,
       );
       assert.equal(Boolean(response.isError), error, JSON.stringify(value));
+      if (error)
+        assert.equal(
+          (response.structuredContent as { error_code: string }).error_code,
+          value.code,
+        );
       return value;
     }
     if (ask) {
@@ -438,7 +443,38 @@ export async function checkCollaboration(
       ['python_exec', execute],
     ] as const)
       assert.equal((await tool(name, input, true)).code, 'FORBIDDEN');
-    await manage({ ...changed, operation: 'remove' });
+    for (const name of ['list_sessions', 'read_updates', 'read_file']) {
+      const invalid = await tool(name, {}, true);
+      assert.equal(invalid.code, 'INVALID_REQUEST');
+      assert.match(
+        invalid.message,
+        name === 'read_updates' ? /sessionId/ : /projectId/,
+      );
+    }
+    const blocked = await tool('list_projects', {}, true);
+    assert.equal(blocked.code, 'PROJECT_AUTHORIZATION_REQUIRED');
+    assert.equal(blocked.reason, 'unassigned');
+    const review = await page.context().newPage();
+    try {
+      await review.goto(blocked.confirmationUrl);
+      await review.getByText(changed.id, { exact: true }).waitFor();
+      await review.getByLabel('编辑项目').selectOption('project');
+      await review.getByLabel('允许访问此项目').check();
+      await review.getByRole('button', { name: '保存权限' }).click();
+      await review.getByText(/权限已保存/).waitFor();
+      assert.deepEqual(await tool('list_projects'), catalog);
+      assert(
+        (await tool('list_sessions', { projectId: 'project' })).sessions.some(
+          (s: any) => s.id === sessionId,
+        ),
+      );
+      assert.equal((await tool('read_updates', { sessionId })).state, 'ready');
+      assert.equal((await tool('read_file', file)).content, 'updated');
+    } finally {
+      await review.close();
+    }
+    const [restored] = await manage({});
+    await manage({ ...restored, operation: 'remove' });
     assert.equal((await tool('list_projects', {}, true)).code, 'FORBIDDEN');
   } finally {
     await client.close();

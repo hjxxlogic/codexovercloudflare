@@ -8,6 +8,8 @@ import {
 import { body, json, registryCall, type Auth, type Env } from './common.ts';
 import { version } from '../../../package.json';
 
+const subject = (auth: Auth) => auth.accountId || auth.hash;
+
 type Delegation = {
   id: string;
   generation: string;
@@ -24,7 +26,7 @@ export async function collaboration(
     throw new AppError('FORBIDDEN', 'Web login required', 403);
   const ns = env.COLLABORATION!;
   const stub = ns.get(
-    ns.idFromName(JSON.stringify([auth.hostId, auth.accountId || auth.hash])),
+    ns.idFromName(JSON.stringify([auth.hostId, subject(auth)])),
   );
   const response = await stub.fetch('https://internal' + path, {
     method: 'POST',
@@ -36,9 +38,14 @@ export async function collaboration(
   return data;
 }
 const string = z.string().min(1);
+const sessionId = z
+  .string()
+  .max(230)
+  .regex(/^[\w-]+~[\w-]+$/)
+  .describe('Full session id from list_sessions, including the host prefix');
 const contentSchema = z
   .object({
-    sessionId: string,
+    sessionId,
     seq: z.number().int(),
     offset: z.number().int().nonnegative().default(0),
     revision: z.number().int().nonnegative().optional(),
@@ -47,12 +54,13 @@ const contentSchema = z
 const tools = {
   ...projectTools,
   list_projects: {
-    description: 'List authorized projects and the host operation instance.',
+    description:
+      'List authorized projects and the host operation instance. On authorization errors, show the user the CW link before retrying.',
     schema: z.object({}).strict(),
   },
   list_sessions: {
     description:
-      'List authorized Codex sessions within a project. Follow nextCursor for more.',
+      'List Codex sessions using a projectId from list_projects. Follow nextCursor for more.',
     schema: z
       .object({ projectId: idSchema, cursor: z.string().max(1024).optional() })
       .strict(),
@@ -62,7 +70,7 @@ const tools = {
       'Read history after a revision and check for pending human approvals. Tool previews are limited to 100 characters. Use read_tool_call with seq and revision for details.',
     schema: z
       .object({
-        sessionId: string,
+        sessionId,
         after: z.number().int().nonnegative().optional(),
       })
       .strict(),
@@ -81,7 +89,7 @@ const tools = {
     description:
       'Send a message to a shared Codex session. An active turn accepts queued input.',
     schema: z
-      .object({ sessionId: string, text: string.max(32000), ...mutation })
+      .object({ sessionId, text: string.max(32000), ...mutation })
       .strict(),
   },
   start_session: {
@@ -189,7 +197,7 @@ export async function mcpRoute(
             });
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request,
-        userId: auth.accountId || auth.hash,
+        userId: subject(auth),
         scope: approved.request.scope,
         metadata: { name: grant.name },
         props: {
@@ -263,48 +271,80 @@ export async function mcpRoute(
       id: rpc.id,
       error: { code: -32601, message: 'Method not found' },
     });
+  const toolError = (error: {
+    code: string;
+    message: string;
+    confirmationUrl?: string;
+    reason?: string;
+  }) =>
+    reply({
+      isError: true,
+      structuredContent: { ...error, error_code: error.code },
+      content: [{ type: 'text', text: JSON.stringify(error) }],
+    });
   try {
     const name = rpc.params?.name;
     if (typeof name !== 'string' || !Object.hasOwn(tools, name))
       throw new AppError('INVALID_REQUEST', 'Unknown tool');
-    const args = tools[name as keyof typeof tools].schema.parse(
+    const parsed = tools[name as keyof typeof tools].schema.safeParse(
       rpc.params.arguments ?? {},
     );
+    if (!parsed.success) {
+      const fields = [
+        ...new Set(
+          parsed.error.issues.map((issue) => issue.path[0] || 'arguments'),
+        ),
+      ];
+      return toolError({
+        code: 'INVALID_REQUEST',
+        message:
+          'Check ' +
+          name +
+          ' fields (' +
+          fields.join(', ') +
+          '). Use projectId from list_projects and the full sessionId from list_sessions. Omit unused optional fields.',
+      });
+    }
+    const args = parsed.data;
     const delegation = valid.props,
       auth: Auth = await registryCall(env, 'authHash', {
         hash: delegation.parent,
       });
     if (auth.hostId !== delegation.host)
       throw new AppError('FORBIDDEN', 'Host permission revoked', 403);
+    if (valid.userId !== subject(auth))
+      throw new AppError(
+        'FORBIDDEN',
+        'OAuth account changed. Reconnect in CW.',
+        403,
+      );
     const data = await collaboration(env, auth, '/tool', {
       delegation,
       name,
       args,
     });
-    if (data.code === 'ACCESS_CONFIRMATION_REQUIRED') {
+    if (
+      data.code === 'PROJECT_AUTHORIZATION_REQUIRED' ||
+      data.code === 'ACCESS_CONFIRMATION_REQUIRED'
+    ) {
       const confirmation = new URL('/', origin);
       confirmation.searchParams.set('mcp_access', delegation.host);
-      confirmation.searchParams.set('request', data.accessRequestId);
-      return reply({
-        isError: true,
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              ...data,
-              confirmationUrl: confirmation.href,
-              message:
-                'Ask the user to review this request in CW, then retry the original tool call with the same arguments.',
-            }),
-          },
-        ],
+      const manage = data.code === 'PROJECT_AUTHORIZATION_REQUIRED';
+      if (manage) confirmation.searchParams.set('collaborator', delegation.id);
+      else confirmation.searchParams.set('request', data.accessRequestId);
+      return toolError({
+        ...data,
+        confirmationUrl: confirmation.href,
+        message: manage
+          ? (data.reason === 'legacy'
+              ? 'Legacy session permissions require explicit project authorization. '
+              : 'No authorized project matches this host. ') +
+            'Open the CW link, select a project for this collaborator, enable access and save. Retry list_projects using this connection.'
+          : 'Ask the user to review this request in CW, then retry the original tool call with the same arguments.',
       });
     }
     return reply({ content: [{ type: 'text', text: JSON.stringify(data) }] });
   } catch (e) {
-    return reply({
-      isError: true,
-      content: [{ type: 'text', text: JSON.stringify(errorData(e)) }],
-    });
+    return toolError(errorData(e));
   }
 }

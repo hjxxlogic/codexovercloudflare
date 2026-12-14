@@ -26,13 +26,16 @@ export function Collaborators({
   host,
   projects,
   current,
+  targetGrant,
 }: {
   host: string;
   projects: { id: string; name: string }[];
   current?: Session;
+  targetGrant?: string;
 }) {
-  const request = new URLSearchParams(location.search).get('mcp_request');
-  const [open, setOpen] = useState(!!request);
+  const request =
+    !targetGrant && new URLSearchParams(location.search).get('mcp_request');
+  const [open, setOpen] = useState(!!request || !!targetGrant);
   const [loaded, setLoaded] = useState(false);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [grant, setGrant] = useState<Grant>(empty);
@@ -44,10 +47,12 @@ export function Collaborators({
     redirectUri: string;
   }>();
   const [projectId, setProjectId] = useState(
-    current?.projectId || projects[0]?.id || '',
+    targetGrant ? '' : current?.projectId || projects[0]?.id || '',
   );
   const path = '/hosts/' + host + '/collaborators';
-  const selectedProject = projectId || projects[0]?.id || '';
+  const selectedProject = targetGrant
+    ? projectId
+    : projectId || projects[0]?.id || '';
   const rule = grant.projects[selectedProject] === true;
   const clean =
     !!grant.revision &&
@@ -60,9 +65,18 @@ export function Collaborators({
     readGrants(path)
       .then((rows) => {
         if (active) {
+          const selected = targetGrant
+            ? rows.find((row) => row.id === targetGrant)
+            : rows[0];
+          if (targetGrant && !selected) {
+            setMessage(
+              '当前账号找不到此协作者。请使用原授权账号登录，或重新连接 MCP。',
+            );
+            return;
+          }
           setLoaded(true);
           setGrants(rows);
-          setGrant(rows[0] || empty());
+          setGrant(selected || empty());
         }
       })
       .catch((e) => {
@@ -79,7 +93,7 @@ export function Collaborators({
     return () => {
       active = false;
     };
-  }, [path, open, request]);
+  }, [path, open, request, targetGrant]);
   function updateRule(next: boolean) {
     const updated = { ...grant.projects };
     if (next) updated[selectedProject] = true;
@@ -104,7 +118,13 @@ export function Collaborators({
     setGrant(remove ? rows[0] || empty() : result);
     localStorage.setItem('coc-mcp-grants', crypto.randomUUID());
     window.dispatchEvent(new Event('coc-mcp-grants'));
-    setMessage(remove ? '授权已撤销' : '权限已保存');
+    setMessage(
+      remove
+        ? '授权已撤销'
+        : targetGrant
+          ? '权限已保存，请返回原 MCP 连接重试 list_projects'
+          : '权限已保存',
+    );
   }
   async function decide(approve: boolean, ask = false) {
     const response = await fetch('/authorize', {
@@ -127,7 +147,7 @@ export function Collaborators({
   }
   return (
     <>
-      {!request && (
+      {!request && !targetGrant && (
         <McpAccess
           key={host}
           host={host}
@@ -173,48 +193,60 @@ export function Collaborators({
                 连接并在访问时询问
               </button>
             )}
-            <label>
-              协作者
-              <select
-                value={grant.id}
-                onChange={(e) => {
-                  setGrant(
-                    grants.find((g) => g.id === e.target.value) || empty(),
-                  );
-
-                  setMessage('');
-                }}
-              >
-                {grants.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-                <option value={grant.revision ? '' : grant.id}>
-                  新建协作者
-                </option>
-              </select>
-            </label>
-            <label>
-              名称
-              <input
-                maxLength={100}
-                value={grant.name}
-                onChange={(e) => setGrant({ ...grant, name: e.target.value })}
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={!!grant.ask}
-                onChange={(e) => setGrant({ ...grant, ask: e.target.checked })}
-              />
-              未预授权的访问在 CW 询问
-            </label>
-            {grants.find((g) => g.id === grant.id)?.ask && !grant.ask && (
+            {targetGrant ? (
               <p>
-                关闭询问后，已授权的项目仍可访问。如需撤销，请取消勾选项目并保存。
+                协作者 {loaded && grant.name} <code>{targetGrant}</code>
               </p>
+            ) : (
+              <>
+                <label>
+                  协作者
+                  <select
+                    value={grant.id}
+                    onChange={(e) => {
+                      setGrant(
+                        grants.find((g) => g.id === e.target.value) || empty(),
+                      );
+
+                      setMessage('');
+                    }}
+                  >
+                    {grants.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                    <option value={grant.revision ? '' : grant.id}>
+                      新建协作者
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  名称
+                  <input
+                    maxLength={100}
+                    value={grant.name}
+                    onChange={(e) =>
+                      setGrant({ ...grant, name: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!grant.ask}
+                    onChange={(e) =>
+                      setGrant({ ...grant, ask: e.target.checked })
+                    }
+                  />
+                  未预授权的访问在 CW 询问
+                </label>
+                {grants.find((g) => g.id === grant.id)?.ask && !grant.ask && (
+                  <p>
+                    关闭询问后，已授权的项目仍可访问。如需撤销，请取消勾选项目并保存。
+                  </p>
+                )}
+              </>
             )}
             <p>
               已授权项目{' '}
@@ -229,6 +261,7 @@ export function Collaborators({
                 value={selectedProject}
                 onChange={(e) => setProjectId(e.target.value)}
               >
+                {targetGrant && <option value="">请选择要授权的项目</option>}
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -253,7 +286,7 @@ export function Collaborators({
             >
               保存权限
             </button>
-            {grant.revision && (
+            {!targetGrant && grant.revision && (
               <button type="button" onClick={() => act(() => save(true))}>
                 撤销协作者
               </button>
