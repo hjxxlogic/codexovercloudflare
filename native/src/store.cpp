@@ -239,6 +239,9 @@ Store::Store(const std::string &dir, bool authoritative, const std::string &cach
     run("CREATE TABLE IF NOT EXISTS external_items(session TEXT NOT NULL,turn TEXT NOT NULL,item "
         "TEXT NOT NULL,"
         "seq INTEGER NOT NULL,fingerprint TEXT NOT NULL,PRIMARY KEY(session,turn,item))");
+    // Retention checks both tables by sequence for each potentially orphaned event.
+    run("CREATE INDEX IF NOT EXISTS streams_seq ON streams(seq)");
+    run("CREATE INDEX IF NOT EXISTS external_items_seq ON external_items(seq)");
     run("CREATE TABLE IF NOT EXISTS transport2_identity(id INTEGER PRIMARY KEY "
         "CHECK(id=1),instance "
         "TEXT NOT NULL)");

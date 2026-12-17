@@ -38,6 +38,22 @@ void sql(const Temp &temp, const std::string &statement) {
   if (result != SQLITE_OK)
     throw std::runtime_error(message);
 }
+void retention_sequence_indexes() {
+  Temp temp;
+  const auto verify = [&] {
+    Store store(temp.dir());
+    // The orphan checks need seq as the leading column even on pre-existing journals.
+    for (const auto *table : {"streams", "external_items"})
+      sql(temp, std::string("CREATE TEMP TABLE probe(found INTEGER CHECK(found=1));"
+                            "INSERT INTO probe SELECT EXISTS(SELECT 1 FROM pragma_index_list('") +
+                    table +
+                    "') i JOIN pragma_index_info(i.name) c "
+                    "WHERE i.partial=0 AND c.seqno=0 AND c.name='seq')");
+  };
+  verify();
+  sql(temp, "DROP INDEX streams_seq; DROP INDEX external_items_seq");
+  verify();
+}
 void deadline_and_fence() {
   Temp temp;
   Json original;
@@ -288,6 +304,7 @@ void unknown_upload_expiration() {
 } // namespace
 int main() {
   try {
+    retention_sequence_indexes();
     deadline_and_fence();
     client_recovery();
     pressure_and_active_work();

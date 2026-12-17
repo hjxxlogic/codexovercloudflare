@@ -701,6 +701,10 @@ coc-client cache-clear SESSION_ID --host A_ID
 
 ## 历史保留、配额与备份
 
+从 0.6.37 起，Agent 启动时自动为历史清理补齐两个索引。已有数据库可直接使用，无需清库、重新配对或调整保留期。
+
+管理员可用 `python3 scripts/deploy-agent.py --local-user x9 --binary /data/home/x9/.local/bin/coc-agent --output .local/deploy-agent/x9 --apply` 安装通过 CI 的当前提交。请按实际账号和路径替换参数，每个目标使用独立的输出目录。该模式需要能以目标账号运行非交互式 sudo，默认等待空闲。省略 `--apply` 可只做预检。
+
 Agent 历史、未决操作和交付积压默认最多保留一周，容量压力可能提前清理；运行中的任务及必要预留受保护，仍受硬预算约束。`retainedRecords: 0` 不关闭期限和压力清理。正文、订阅或请求过期会明确报错，不能自动重做原操作。完整配置、客户端恢复凭证及不可恢复内容见 [数据保留与恢复](HISTORY_STORAGE.md)。
 
 自 0.6.19 起，CW 若出现 `DELIVERY_STATE_MISMATCH: Receiver credit allocation changed`，表示 Agent 已无法验证原命令通道的分配凭证，容量清理可能造成这种情况。全部命令已完成且结果已在本机连续保存时，CW 自动重建命令通道，保留最近结果用于恢复界面；每个 outbox 最多保存 4 个退休通道且总计不超过 8 MiB，超限停止自动恢复。存在待确认命令、未发送命令或不连续结果时，保留原请求并停止自动重放，需先核对历史和实际执行结果，不要清空站点数据或重复提交原任务。Agent 对最近 60 秒内有效交付通信的分配提供容量清理保护；一周保留期限及运行任务保护继续生效。

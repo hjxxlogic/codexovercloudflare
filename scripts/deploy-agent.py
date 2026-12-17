@@ -232,6 +232,16 @@ def install_client(source, destination, manifest):
             'sha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
 
 
+def user_python(user):
+    import pwd
+    uid = pwd.getpwnam(user).pw_uid
+    if uid == 0:
+        raise ValueError('Expected an unprivileged user service')
+    runtime = f'/run/user/{uid}'
+    return ['sudo', '-n', '-Hu', user, 'env', 'XDG_RUNTIME_DIR=' + runtime,
+            'DBUS_SESSION_BUS_ADDRESS=unix:path=' + runtime + '/bus', '/usr/bin/python3', '-I']
+
+
 def remote(host, operation, args, candidate='', sha256='', source_digest=''):
     command = ['python3', '-', operation, '--binary', args.binary, '--service', args.service,
                '--commit', args.commit, '--candidate', candidate, '--sha256', sha256,
@@ -244,9 +254,13 @@ def remote(host, operation, args, candidate='', sha256='', source_digest=''):
     if getattr(args, 'allow_uncommitted', False) and getattr(args, 'local_build', False):
         command += ['--allow-uncommitted']
     local = getattr(args, 'local', False)
-    invocation = ([sys.executable, str(ROOT / 'scripts/deploy-agent-remote.py'), *command[2:]] if local else
-                  ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15',
-                   '-o', 'ServerAliveInterval=15', host, shlex.join(command)])
+    if local:
+        invocation = [sys.executable, str(ROOT / 'scripts/deploy-agent-remote.py'), *command[2:]]
+    elif getattr(args, 'local_user', None):
+        invocation = [*user_python(args.local_user), *command[1:]]
+    else:
+        invocation = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15',
+                      '-o', 'ServerAliveInterval=15', host, shlex.join(command)]
     result = subprocess.run(invocation, text=True, capture_output=True,
                             timeout=args.verify_seconds + 180,
                             **({} if local else {'input': (ROOT / 'scripts/deploy-agent-remote.py').read_text()}))
@@ -258,7 +272,19 @@ def remote(host, operation, args, candidate='', sha256='', source_digest=''):
 
 
 def stage_candidate(args, binary, candidate):
-    if args.local:
+    if getattr(args, 'local_user', None):
+        # Create the file as the target account, without granting access to the CI directory.
+        stage = """import os, shutil, sys
+fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
+with os.fdopen(fd, 'wb') as out:
+    shutil.copyfileobj(sys.stdin.buffer, out)
+    out.flush()
+    os.fsync(out.fileno())
+"""
+        with binary.open('rb') as source:
+            subprocess.run([*user_python(args.local_user), '-c', stage, candidate],
+                           stdin=source, check=True)
+    elif args.local:
         descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
         with os.fdopen(descriptor, 'wb') as output, binary.open('rb') as source:
             shutil.copyfileobj(source, output)
@@ -306,6 +332,7 @@ def main():
     parser.add_argument('--push-remote', default='origin', help='Git remote for --push; its URL must match --repository')
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument('--ssh', help='SSH alias or user@host')
+    target.add_argument('--local-user', help='Deploy a CI Agent as another local user via sudo')
     target.add_argument('--local', action='store_true', help='Deploy the current user service on this machine without SSH')
     parser.add_argument('--binary', required=True, help='Absolute Agent binary path')
     parser.add_argument('--first-install', action='store_true',
@@ -321,6 +348,8 @@ def main():
     parser.add_argument('--apply', action='store_true', help='Install; otherwise only prepare and inspect')
     parser.add_argument('--output', type=pathlib.Path, default=ROOT / '.local/deploy-agent')
     args = parser.parse_args()
+    if args.local_user and not re.fullmatch(r'[a-z_][a-z0-9_-]*', args.local_user):
+        parser.error('Invalid local user')
     if args.client_binary and (not args.local or not args.client_binary.is_absolute()):
         parser.error('--client-binary requires --local and an absolute path')
     if args.first_install and (args.local_build or args.client_binary or args.recover_stopped_evidence
@@ -377,7 +406,7 @@ def main():
     evidence = {'run': run, 'jobs': jobs, 'artifact': artifact, 'manifest': manifest,
                 'localBuild': args.local_build, 'ciVerified': not args.local_build,
                 'binarySha256': binary_hash, 'ssh': args.ssh, 'local': args.local,
-                'binary': args.binary, 'applied': False}
+                'localUser': args.local_user, 'binary': args.binary, 'applied': False}
 
     def save():
         (output / 'deployment.json').write_text(json.dumps(evidence, indent=2) + '\n')

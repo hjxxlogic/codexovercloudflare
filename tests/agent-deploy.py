@@ -157,6 +157,21 @@ class DeploymentTests(unittest.TestCase):
             self.assertNotIn('input', run.call_args.kwargs)
             self.assertNotIn('--allow-restart-active', invocation)
 
+    def test_local_user_runs_helper_and_stages_as_target(self):
+        args = types.SimpleNamespace(local_user='x9', local=False, binary='/tmp/coc-agent',
+                                     service='test.service', commit=COMMIT, verify_seconds=120,
+                                     allow_restart_active=False)
+        with patch.object(deploy, 'user_python', return_value=['target-python']) as prefix, \
+                patch.object(deploy.subprocess, 'run', return_value=types.SimpleNamespace(
+                    stdout='{"idle":true}', stderr='', returncode=0)) as run:
+            self.assertTrue(deploy.remote(None, 'status', args)['idle'])
+            self.assertEqual(run.call_args.args[0][:3], ['target-python', '-', 'status'])
+            self.assertIn('input', run.call_args.kwargs)
+            deploy.stage_candidate(args, pathlib.Path(__file__), '/tmp/candidate')
+            self.assertEqual(run.call_args.args[0][:2], ['target-python', '-c'])
+            self.assertIn('stdin', run.call_args.kwargs)
+            prefix.assert_called_with('x9')
+
     def test_local_staging_never_overwrites_existing_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = pathlib.Path(temporary) / 'source'
