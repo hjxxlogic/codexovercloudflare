@@ -42,6 +42,7 @@ def status(binary, name):
         except (ValueError, AttributeError):
             pass
     idle = bool(metrics and 0 <= time.time() * 1000 - metrics['time'] < 90000 and
+                metrics.get('pythonTasks', 0) == 0 and
                 all(metrics.get(key, -1) == 0 for key in
                     ['runtimes', 'archiveReaders', 'approvals', 'queuedCommands', 'fileRequests',
                      'fileQueueBytes', 'bufferedEvents', 'storageIngressBytes', 'relayEgressBytes']))

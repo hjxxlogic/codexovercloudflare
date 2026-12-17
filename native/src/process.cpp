@@ -428,7 +428,9 @@ void CodexProcess::request(const std::string &method, const Json &params, Comple
     auto reservation = resources_->take(method == "turn/interrupt" ? 1 : 0, 4 * bytes + 16384);
     id = ++next_;
     auto frame = prepare({{"id", id}, {"method", method}, {"params", params}});
-    timer = std::make_shared<asio::steady_timer>(io_, std::chrono::seconds(20));
+    const auto wait_ms =
+        method == "command/exec" ? params.value("timeoutMs", 10000) + 10000 : 20000;
+    timer = std::make_shared<asio::steady_timer>(io_, std::chrono::milliseconds(wait_ms));
     pending_[id] = {done, timer, std::move(reservation)};
     timer->async_wait([self = shared_from_this(), id](auto ec) {
       if (!ec && self->pending_.count(id)) {

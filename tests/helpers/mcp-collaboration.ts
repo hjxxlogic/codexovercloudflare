@@ -245,10 +245,43 @@ export async function checkCollaboration(
       timeoutMs: 10000,
       outputBytesCap: 8192,
     });
-    assert.deepEqual(await tool('python_exec', execute), execution);
+    assert.deepEqual(
+      await tool('python_exec', { ...execute, timeoutSeconds: 10 }),
+      execution,
+    );
+    const extended = await tool('python_exec', {
+      ...execute,
+      requestId: randomUUID(),
+      timeoutSeconds: 60,
+    });
+    assert.equal(JSON.parse(extended.stdout).timeoutMs, 60000);
+    assert.equal(
+      (await tool('python_exec', { ...execute, timeoutSeconds: 60 }, true))
+        .code,
+      'IDEMPOTENCY_CONFLICT',
+    );
     assert.equal(
       (await tool('python_exec', { ...execute, code: 'print(0)' }, true)).code,
       'IDEMPOTENCY_CONFLICT',
+    );
+    const job = {
+      ...execute,
+      requestId: randomUUID(),
+      timeoutSeconds: 86400,
+      async: true,
+    };
+    assert.deepEqual(await tool('python_exec', job), { status: 'running' });
+    await expect
+      .poll(async () => {
+        const result = await tool('python_exec', job);
+        return result.status === 'running'
+          ? null
+          : JSON.parse(result.stdout).timeoutMs;
+      })
+      .toBe(86400000);
+    assert.equal(
+      JSON.parse((await tool('python_exec', job)).stdout).timeoutMs,
+      86400000,
     );
     const args = { sessionId, text: 'MCP shared message', ...write };
     assert.deepEqual(

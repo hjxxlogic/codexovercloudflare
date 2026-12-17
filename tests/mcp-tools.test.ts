@@ -77,3 +77,23 @@ it('rejects sandbox overrides and defaults to no overwrite', () => {
       .overwrite,
   ).toBe(false);
 });
+
+it('defaults Python to ten seconds and accepts only bounded whole seconds', () => {
+  const args = {
+    projectId: 'p',
+    instance: 'store',
+    requestId: 'id',
+    code: 'pass',
+  };
+  const { schema } = projectTools.python_exec;
+  expect(schema.parse(args)).toMatchObject({
+    timeoutSeconds: 10,
+    async: false,
+  });
+  for (const timeoutSeconds of [1, 60, 86400])
+    expect(schema.parse({ ...args, timeoutSeconds }).timeoutSeconds).toBe(
+      timeoutSeconds,
+    );
+  for (const timeoutSeconds of [0, -1, 1.5, 86401, '10', null])
+    expect(schema.safeParse({ ...args, timeoutSeconds }).success).toBe(false);
+});

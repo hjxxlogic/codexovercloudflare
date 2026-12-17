@@ -32,13 +32,18 @@ export async function endpointCall(
   body: unknown = null,
   requestId: string = crypto.randomUUID(),
   intent?: { instance: string; ack?: boolean },
+  timeoutMs?: number,
 ) {
-  const packet = await channel.request({
-    path,
-    body,
-    requestId,
-    ...(intent ? { intent } : {}),
-  });
+  const packet = await channel.request(
+    {
+      path,
+      body,
+      requestId,
+      ...(intent ? { intent } : {}),
+    },
+    undefined,
+    timeoutMs,
+  );
   if (packet.error)
     throw new AppError(
       packet.error.code,

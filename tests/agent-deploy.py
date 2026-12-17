@@ -283,6 +283,7 @@ class DeploymentTests(unittest.TestCase):
                 'fileQueueBytes', 'bufferedEvents', 'storageIngressBytes', 'relayEgressBytes']
         metrics = {'event': 'agent_metrics', 'time': 100000, **dict.fromkeys(keys, 0)}
         for data, idle in [(None, False), (metrics, True),
+                           ({**metrics, 'pythonTasks': 1}, False),
                            ({**metrics, 'time': 0}, False), ({**metrics, 'runtimes': 1}, False)]:
             logs = json.dumps(data) if data else ''
             with patch.object(remote, 'execute', side_effect=['42', 'active', json.dumps(BUILD), logs]), \

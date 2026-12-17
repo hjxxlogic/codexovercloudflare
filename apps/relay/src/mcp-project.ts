@@ -25,11 +25,24 @@ const file = {
 export const projectTools = {
   python_exec: {
     description:
-      'Run Python 3 in a fresh Codex sandbox at the project root (10 s, 32000 UTF-8 source bytes, 8192 bytes per output stream). Returns exitCode, stdout and stderr. Requires project authorization.',
+      'Run Python 3 in a fresh Codex sandbox at the project root (default timeout 10 s, 32000 UTF-8 source bytes, 8192 bytes per output stream). Returns exitCode, stdout and stderr. For long tasks set async=true. While status is running, repeat the call with identical arguments including requestId to retrieve the result without restarting. Requires project authorization.',
     schema: z
       .object({
         projectId: idSchema,
         code: z.string().min(1).max(32000),
+        timeoutSeconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(86400)
+          .default(10)
+          .describe(
+            'Python execution timeout in seconds (1–86400, default 10)',
+          ),
+        async: z
+          .boolean()
+          .default(false)
+          .describe('Return immediately and poll with the same arguments'),
         ...mutation,
       })
       .strict(),
@@ -119,9 +132,18 @@ export async function projectCall(
     return endpointCall(
       channel,
       root + '/python',
-      { projectId, code: args.code },
+      {
+        projectId,
+        code: args.code,
+        ...(args.async ? { async: true } : {}),
+        // Preserve the original operation digest for retries across upgrades.
+        ...(args.timeoutSeconds === 10
+          ? {}
+          : { timeoutSeconds: args.timeoutSeconds }),
+      },
       id,
       { instance },
+      args.async ? undefined : args.timeoutSeconds * 1000 + 45000,
     );
 
   const bytes = Buffer.from(args.content, args.encoding);

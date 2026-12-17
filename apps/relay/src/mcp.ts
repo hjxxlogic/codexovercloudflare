@@ -262,7 +262,7 @@ export async function mcpRoute(
       tools: Object.entries(tools).map(([name, { description, schema }]) => ({
         name,
         description,
-        inputSchema: z.toJSONSchema(schema),
+        inputSchema: z.toJSONSchema(schema, { io: 'input' }),
       })),
     });
   if (rpc.method !== 'tools/call')

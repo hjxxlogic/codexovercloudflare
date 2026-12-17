@@ -15,6 +15,7 @@
 #include "coc/login.hpp"
 #include "coc/projects.hpp"
 #include "coc/proxy.hpp"
+#include "coc/python.hpp"
 #include "coc/recovery.hpp"
 #include "coc/remote_config.hpp"
 #include "coc/startup_repair.hpp"
@@ -90,6 +91,7 @@ class Agent {
   bool approval_check_pending_ = false, approval_check_failed_ = false,
        approval_check_again_ = false;
   std::set<std::string> notified_requests_;
+  std::map<std::string, std::string> python_projects_;
   size_t file_requests_ = 0, file_bytes_ = 0;
   bool file_cleanup_pending_ = false;
   Json buffered_events_ = Json::array();
@@ -551,6 +553,9 @@ public:
     auto result = projects_.request(
         d,
         [this](const std::string &id) {
+          for (const auto &job : python_projects_)
+            if (job.second == id)
+              return true;
           if (terminals_.busy(id) || file_requests_ || listing_threads_ || history_readers_ ||
               !archive_loading_.empty())
             return true;
@@ -780,7 +785,9 @@ public:
           reply["result"] = remote_config_.metadata();
         else
           reply["result"] = remote_config_.request(
-              d.at("data"), !runtimes_.empty() || file_requests_ || listing_threads_, restart);
+              d.at("data"),
+              !runtimes_.empty() || !python_projects_.empty() || file_requests_ || listing_threads_,
+              restart);
       } catch (const std::exception &error) {
         reply["error"] = error_data(error);
       }
@@ -879,6 +886,8 @@ public:
       std::string operation_key;
       Json intent;
       try {
+        const bool background = action == "python" && args.value("async", false);
+        const auto running = [&] { respond({{"data", {{"status", "running"}}}}, nullptr); };
         const bool write = operation_write(action, args);
         if (write && !d.contains("intent"))
           throw Error("UPGRADE_REQUIRED", "Write commands require a persisted original operation");
@@ -897,15 +906,25 @@ public:
             respond(original.at("result"), intent);
             return;
           }
+          if (background && original.at("state") == "started") {
+            if (!python_projects_.count(original.at("key").get<std::string>()))
+              throw Error("RESULT_UNKNOWN", "Python task ended without a recorded result");
+            running();
+            return;
+          }
           if (original.at("state") != "new" && !reconcile_thread)
             throw Error("RESULT_PENDING", "Original operation is still executing");
           if (reconcile_thread && managing_thread_)
             throw Error("RESULT_PENDING", "Thread management original request is still executing");
           operation_key = original.at("key");
+          if (action == "python")
+            python_projects_.emplace(operation_key, args.at("projectId").get<std::string>());
         }
         control(
             action, args,
-            [this, operation_key, intent, respond, action](Json data, Json error) {
+            [this, operation_key, intent, respond, action, background](Json data, Json error) {
+              if (action == "python")
+                python_projects_.erase(operation_key);
               Json envelope = error.is_null() ? Json{{"data", data}} : Json{{"error", error}};
               if (action == "threadManage" && !error.is_null() &&
                   !store_.thread_job(operation_key).is_null()) {
@@ -921,16 +940,22 @@ public:
                   envelope = store_.operation_finish(operation_key, envelope);
                 } catch (const std::exception &failure) {
                   // A response without the receipt is not a durable terminal result.
-                  respond({{"error", error_data(failure)}}, nullptr);
+                  if (!background)
+                    respond({{"error", error_data(failure)}}, nullptr);
                   return;
                 }
               }
-              respond(envelope, intent);
+              if (!background)
+                respond(envelope, intent);
             },
             intent.is_null() ? "" : intent.at("owner").get<std::string>(), operation_key);
+        if (background)
+          running();
       } catch (const std::exception &e) {
         auto error = error_data(e);
         Json envelope = {{"error", error}};
+        if (action == "python")
+          python_projects_.erase(operation_key);
         if (!operation_key.empty() && action == "threadManage" &&
             !store_.thread_job(operation_key).is_null()) {
           respond({{"error",
@@ -1409,7 +1434,7 @@ public:
       const Json params = {{"command", Json::array({"python3", "-I", "-c", code})},
                            {"cwd", cwd},
                            {"sandboxPolicy", policy},
-                           {"timeoutMs", 10000},
+                           {"timeoutMs", python_timeout_ms(d)},
                            {"outputBytesCap", 8192}};
       auto process = std::make_shared<CodexProcess>(
           io_, config_, cwd, [](Json) {}, [] {}, CodexProcessRole::reader);
@@ -3353,7 +3378,7 @@ public:
           read_json(config_file_).value("autoUpdate", Json(UpdateSettings{}.enabled));
       if (updater_.poll(config_, config_.at("relayUrl"),
                         runtimes_.empty() && archive_loading_.empty() && !history_readers_ &&
-                            !listing_threads_ && file_requests_ == 0)) {
+                            !listing_threads_ && file_requests_ == 0 && python_projects_.empty())) {
         std::cerr << Json{{"event", "auto_update_restarting"}, {"time", now()}}.dump() << '\n';
         update_restart_ = true;
         close();
@@ -3504,6 +3529,7 @@ public:
                           {"historyPreparationSkipped", history_prepare_skipped_},
                           {"approvals", approvals},
                           {"queuedCommands", commands},
+                          {"pythonTasks", python_projects_.size()},
                           {"fileRequests", file_requests_},
                           {"fileQueueBytes", file_bytes_},
                           {"bufferedEvents", buffered_events_.size()},

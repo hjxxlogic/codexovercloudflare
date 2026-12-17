@@ -150,7 +150,11 @@ export class Channel {
     }
     flush(true);
   }
-  request(packet: Packet, signal?: AbortSignal): Promise<Packet> {
+  request(
+    packet: Packet,
+    signal?: AbortSignal,
+    timeoutMs = 45000,
+  ): Promise<Packet> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     if (this.pending.size >= 128)
       return Promise.reject(
@@ -172,7 +176,7 @@ export class Channel {
               ),
         );
       };
-      const timer = setTimeout(cancel, 45000);
+      const timer = setTimeout(cancel, timeoutMs);
       this.pending.set(id, {
         resolve,
         reject,

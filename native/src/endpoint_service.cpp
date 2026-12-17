@@ -1,5 +1,6 @@
 #include "coc/delivery.hpp"
 #include "coc/endpoint.hpp"
+#include "coc/python.hpp"
 #include <regex>
 namespace coc {
 namespace {
@@ -114,7 +115,8 @@ void EndpointService::call(const std::string &link, const std::string &action, J
     original["owner"] = owner(link);
     command["intent"] = original;
   }
-  pending_[id] = {link, id, now() + 30000, std::move(done)};
+  const auto wait_ms = action == "python" ? python_timeout_ms(data) + 30000 : 30000;
+  pending_[id] = {link, id, now() + wait_ms, std::move(done)};
   try {
     business_(command);
   } catch (...) {

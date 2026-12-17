@@ -1,6 +1,7 @@
 #include "coc/credit.hpp"
 #include "coc/delivery.hpp"
 #include "coc/external.hpp"
+#include "coc/python.hpp"
 #include "coc/store.hpp"
 #include <future>
 #include <iostream>
@@ -550,6 +551,10 @@ void local_retirement() {
 } // namespace
 int main() {
   try {
+    check(python_timeout_ms(Json::object()) == 10000, "Default Python timeout");
+    check(python_timeout_ms({{"timeoutSeconds", 86400}}) == 86400000, "Maximum Python timeout");
+    for (const auto &invalid : Json::array({0, -1, 86401, 1.5, "10", nullptr, true}))
+      rejects([&] { python_timeout_ms({{"timeoutSeconds", invalid}}); }, "INVALID_REQUEST");
     for (const auto &fixture : read_json(std::filesystem::path(COC_SOURCE_DIR) /
                                          "tests/operation-intent-fixtures.json")) {
       if (fixture.value("error", false))
