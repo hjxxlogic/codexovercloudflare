@@ -1,5 +1,9 @@
 # 开发与本机测试
 
+## 同机多用户升级
+
+`scripts/deploy-agent.py --local --binary "$HOME/.local/bin/coc-agent" --push --push-remote github --also-local-user x0 --also-local-user x1 --apply` 先验证当前用户，再使用同一份经过 CI 验证的制品更新指定账号的 `~/.local/bin/coc-agent`，最多同时验证四个附加用户，逐个保存证据。需要免交互 sudo。默认等待空闲。仅明确允许中断活动任务时使用 `--allow-restart-active`。从 0.6.37 或 0.6.38 强制升级时，脚本在旧服务停止前记录活动 CW 线程，停止后将恢复清单写入同一数据库，供新版首次启动读取。
+
 ## 工具与目录
 
 Agent / CLI 使用 C++17，运行无需 Node.js。构建需要 CMake ≥3.16、Python 3、Git、Boost.System ≥1.71、OpenSSL、libsodium ≥1.0.14、SQLite3 和 nlohmann/json ≥3.7。网页、Worker 和 TypeScript 测试需要 Node.js ≥22.17。Codex `0.164.0` 是已验证基线；程序不固定安装版本，其他版本需兼容使用的 app-server / TUI API。

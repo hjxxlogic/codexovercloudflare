@@ -412,6 +412,7 @@ Json Store::history_turn_admit(const std::string &session, const Json &input, co
     if (start) {
       state["running"] = true;
       state.erase("turnId");
+      state.erase("interruptRequested");
       if (task.is_null())
         state.erase("activeTask");
       else

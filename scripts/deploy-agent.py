@@ -1,5 +1,6 @@
 """Deploy a Linux user-service Agent from verified CI or explicitly requested local builds."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import io
@@ -334,6 +335,8 @@ def main():
     target.add_argument('--ssh', help='SSH alias or user@host')
     target.add_argument('--local-user', help='Deploy a CI Agent as another local user via sudo')
     target.add_argument('--local', action='store_true', help='Deploy the current user service on this machine without SSH')
+    parser.add_argument('--also-local-user', action='append', default=[],
+                        help='After verifying --local, deploy the same CI build to this user at ~/.local/bin/coc-agent')
     parser.add_argument('--binary', required=True, help='Absolute Agent binary path')
     parser.add_argument('--first-install', action='store_true',
                         help='Install a CI binary at a new path before Agent login and user service setup')
@@ -348,6 +351,15 @@ def main():
     parser.add_argument('--apply', action='store_true', help='Install; otherwise only prepare and inspect')
     parser.add_argument('--output', type=pathlib.Path, default=ROOT / '.local/deploy-agent')
     args = parser.parse_args()
+    if args.also_local_user:
+        if (not args.local or args.local_build or args.first_install or args.recover_stopped_evidence
+                or args.client_binary or len(set(args.also_local_user)) != len(args.also_local_user)):
+            parser.error('--also-local-user requires a regular --local CI deployment and distinct accounts')
+        import pwd
+        for user in args.also_local_user:
+            if (not re.fullmatch(r'[a-z_][a-z0-9_-]*', user) or
+                    pwd.getpwnam(user).pw_uid in (0, os.getuid())):
+                parser.error('Additional targets must be distinct non-root accounts')
     if args.local_user and not re.fullmatch(r'[a-z_][a-z0-9_-]*', args.local_user):
         parser.error('Invalid local user')
     if args.client_binary and (not args.local or not args.client_binary.is_absolute()):
@@ -402,7 +414,27 @@ def main():
                 raise RuntimeError('Downloaded artifact SHA256 mismatch')
             temporary.replace(archive)
         manifest, binary = unpack_artifact(archive, artifact['digest'], args.commit, output)
+    def deploy(target):
+        destination = output if not target.local_user or not args.also_local_user else output / target.local_user
+        destination.mkdir(parents=True, exist_ok=True)
+        install_verified(target, destination, binary, manifest, run, jobs, artifact)
+
+    deploy(args)
+    if args.also_local_user:
+        def additional(user):
+            account = pwd.getpwnam(user)
+            target = argparse.Namespace(**vars(args))
+            target.local, target.local_user = False, user
+            target.binary = str(pathlib.Path(account.pw_dir) / '.local/bin/coc-agent')
+            deploy(target)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(additional, args.also_local_user))
+
+
+def install_verified(args, output, binary, manifest, run, jobs, artifact):
     binary_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
+    if artifact:
+        archive = binary.parent / 'linux-musl.zip'
     evidence = {'run': run, 'jobs': jobs, 'artifact': artifact, 'manifest': manifest,
                 'localBuild': args.local_build, 'ciVerified': not args.local_build,
                 'binarySha256': binary_hash, 'ssh': args.ssh, 'local': args.local,

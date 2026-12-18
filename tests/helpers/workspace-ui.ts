@@ -58,5 +58,7 @@ export async function selectProjectId(page: Page, id: string) {
   const heading = page.getByRole('button', { name: '选择项目', exact: true });
   if ((await heading.getAttribute('aria-expanded')) !== 'true')
     await heading.click();
-  await page.locator(`[data-project-id="${id}"]`).click();
+  const selected = page.locator(`[data-project-id="${id}"]`);
+  if ((await selected.getAttribute('aria-pressed')) !== 'true')
+    await selected.click();
 }

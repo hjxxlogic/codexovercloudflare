@@ -330,6 +330,7 @@ export const sessionSchema = z.object({
   state: z.enum(['starting', 'ready', 'closing', 'closed', 'failed']),
   threadId: idSchema.optional(),
   note: sharedNoteSchema.optional(),
+  resumedFrom: z.string().max(201).optional(),
   archived: z.boolean().optional(),
   deleted: z.boolean().optional(),
   external: z.boolean().optional(),

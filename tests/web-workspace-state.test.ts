@@ -21,6 +21,24 @@ const session: Session = {
 };
 
 describe('remembered CW workspace', () => {
+  it('follows the Agent restart only in the same host, project and thread', () => {
+    const previous = { ...session, threadId: 'thread' };
+    const resumed = { ...previous, id: 'host~next', resumedFrom: previous.id };
+    const rows = [
+      { ...resumed, id: 'foreign~next' },
+      { ...resumed, projectId: 'first' },
+      { ...resumed, threadId: 'different' },
+      resumed,
+    ];
+    expect(
+      restoreWorkspace(
+        { projectId: 'second', session: previous },
+        'host',
+        projects,
+        rows,
+      ).session,
+    ).toEqual(resumed);
+  });
   it('restores a non-default project and conversation and prefers fresh session state', () => {
     expect(
       restoreWorkspace({ projectId: 'second', session }, 'host', projects, [

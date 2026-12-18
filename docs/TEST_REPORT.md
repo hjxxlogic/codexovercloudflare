@@ -1,5 +1,9 @@
 # 测试说明
 
+## Agent 重启恢复
+
+`tests/native-operations.ts` 使用模拟 Codex、真实 Agent 和临时 SQLite，验证 SIGTERM 和 SIGKILL 后只恢复打开的 CW 线程，中断任务收到一次进度核对指令，空闲线程不触发任务，自动批准保持关闭。`tests/web-workspace-state.test.ts` 检查网页选中恢复后的同项目同主机线程。部署回归 `python3 tests/agent-deploy.py` 检查旧版交接记录。
+
 ## CW 共享备注
 
 `tests/native-thread-management.ts` 经加密通道测试跨身份读写、模式隔离、线程校验、重复请求、版本冲突、清空、归档和永久删除。`tests/session-notes.test.ts` 与 `tests/session-history.test.tsx` 检查字节上限、合并行、版本选择与悬浮顺序。`tests/e2e.ts` 在 Chromium 中保存备注，刷新后从会话信息页读回并清空。

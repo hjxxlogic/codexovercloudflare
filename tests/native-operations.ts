@@ -347,6 +347,66 @@ createInterface({input:process.stdin}).on('line',()=>{});
     ),
   );
   assert.equal(count(), originalCount + 1);
+
+  // An explicit stop stays closed. Only a running thread receives a continuation.
+  const openThread = async (threadId: string) => {
+    const response = await control(
+      'create',
+      { ...createArgs, threadId },
+      { ...intent, requestId: randomUUID() },
+    );
+    assert(!response.error, JSON.stringify(response.error));
+    return response.data;
+  };
+  const idle = await openThread('restart-idle');
+  const busy = await openThread('restart-busy');
+  const closed = await openThread('restart-closed');
+  await control(
+    'stop',
+    { sessionId: closed.id },
+    { ...intent, requestId: randomUUID() },
+  );
+  database
+    .prepare(
+      `UPDATE sessions SET value=json_set(value,'$.running',json('true'),'$.turnId','interrupted','$.autoApproval',json('true')) WHERE id=?`,
+    )
+    .run(busy.id);
+  const ready = () =>
+    database!
+      .prepare(
+        "SELECT value FROM sessions WHERE json_extract(value,'$.state')='ready'",
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.value)));
+  const continued = () =>
+    database!
+      .prepare(
+        "SELECT value FROM history WHERE json_extract(value,'$.type')='user' AND json_extract(value,'$.data.automatic')=1",
+      )
+      .all();
+  await stop();
+  await start();
+  await until(
+    () =>
+      ready().length === 2 &&
+      continued().length === 1 &&
+      ready().every((s) => !s.running),
+  );
+  assert.deepEqual(
+    ready()
+      .map((s) => s.resumedFrom)
+      .sort(),
+    [idle.id, busy.id].sort(),
+  );
+  assert(ready().every((s) => !s.autoApproval));
+  assert.match(String(continued()[0].value), /核对/);
+  await stop('SIGKILL');
+  await start();
+  await until(() => ready().length === 2);
+  assert.equal(continued().length, 1);
+  console.log(
+    'PASS: restart restores only open threads, checks progress once for interrupted work and leaves idle threads idle',
+  );
   console.log(
     'PASS: real Agent original results, wire loss, duplicate dispatch refusal, instance fencing, process death, durable uncertainty and result confirmation',
   );

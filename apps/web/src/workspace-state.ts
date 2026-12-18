@@ -28,6 +28,29 @@ export type WorkspaceState = {
   session?: Session;
 };
 
+export function restoredSession(previous: Session, sessions: Session[]) {
+  if (
+    !previous.threadId ||
+    previous.mode !== 'web' ||
+    previous.archived ||
+    previous.deleted
+  )
+    return;
+  return sessions.find(
+    (s) =>
+      s.state === 'ready' &&
+      s.mode === 'web' &&
+      !s.archived &&
+      !s.deleted &&
+      s.resumedFrom &&
+      s.id !== previous.id &&
+      s.id.split('~')[0] === previous.id.split('~')[0] &&
+      s.projectId === previous.projectId &&
+      s.threadId === previous.threadId &&
+      (s.resumedFrom === previous.id || s.createdAt > previous.createdAt),
+  );
+}
+
 export function restoreWorkspace(
   value: unknown,
   host: string,
@@ -43,7 +66,9 @@ export function restoreWorkspace(
     : projects[0]?.id || '';
   const parsed = sessionSchema.safeParse(saved.session);
   const session = parsed.success
-    ? sessions.find((s) => s.id === parsed.data.id) || parsed.data
+    ? restoredSession(parsed.data, sessions) ||
+      sessions.find((s) => s.id === parsed.data.id) ||
+      parsed.data
     : undefined;
   return {
     projectId,

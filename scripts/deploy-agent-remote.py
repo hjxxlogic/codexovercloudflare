@@ -113,6 +113,38 @@ def first_install(args):
         candidate.unlink()
 
 
+def legacy_sessions(database, approvals):
+    """Older binaries close all sessions on SIGTERM without recording a restart."""
+    with sqlite3.connect(pathlib.Path(database).as_uri() + '?mode=ro', uri=True) as db:
+        rows = db.execute("SELECT id,value FROM sessions WHERE json_extract(value,'$.state')='ready'")
+        snapshot = []
+        for session, raw in rows:
+            item = json.loads(raw)
+            if (item.get('mode') != 'web' or not item.get('threadId') or item.get('deleted')
+                    or item.get('archived')):
+                continue
+            interrupted = bool(item.get('running') and not item.get('external')
+                               and not item.get('promptQueue') and approvals == 0)
+            snapshot.append((session, item['threadId'], item['projectId'], interrupted))
+        return snapshot
+
+
+def handoff_sessions(database, snapshot):
+    if not snapshot:
+        return 0
+    with sqlite3.connect(pathlib.Path(database).as_uri() + '?mode=rw', uri=True) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS session_restarts('
+                   'session TEXT PRIMARY KEY, interrupted INTEGER NOT NULL)')
+        count = 0
+        for session, thread, project, interrupted in snapshot:
+            count += db.execute(
+                "INSERT OR IGNORE INTO session_restarts SELECT id,? FROM sessions "
+                "WHERE id=? AND json_extract(value,'$.threadId')=? "
+                "AND json_extract(value,'$.projectId')=? AND NOT coalesce(json_extract(value,'$.deleted'),0)",
+                (int(interrupted), session, thread, project)).rowcount
+        return count
+
+
 def install(args):
     binary = pathlib.Path(args.binary)
     candidate = pathlib.Path(args.candidate)
@@ -142,11 +174,16 @@ def install(args):
                 config = json.loads(pathlib.Path(command[command.index('--config') + 1]).read_text())
                 database = str(pathlib.Path(config['dataDir']) / 'agent.db')
         old_schema = schema_version(database)
+        snapshot = []
+        if (args.allow_restart_active and database and old_schema == 2 and
+                before['build'].get('version') in ('0.6.37', '0.6.38')):
+            snapshot = legacy_sessions(database, (before.get('metrics') or {}).get('approvals'))
         stopped = False
         try:
             stopped = True
             service('stop', args.service)
             candidate.replace(binary)
+            handed_off = handoff_sessions(database, snapshot)
             service('start', args.service)
             pid = int(execute(['systemctl', '--user', 'show', args.service, '--property=MainPID', '--value']))
             if not pid:
@@ -171,13 +208,19 @@ def install(args):
             after = status(binary, args.service)
             identity(after['build'], args)
             return {'before': before, 'after': after, 'backup': str(backup),
-                    'verifiedSeconds': args.verify_seconds, 'connected': connected}
+                    'verifiedSeconds': args.verify_seconds, 'connected': connected,
+                    'legacySessionsHandedOff': handed_off}
         except Exception as error:
             if stopped:
                 try:
                     service('stop', args.service)
                     if getattr(args, 'recover_stopped_evidence', None) or schema_version(database) != old_schema:
                         raise RuntimeError('Database migration/recovery forbids binary-only rollback; new binary retained with service stopped')
+                    if snapshot:
+                        with sqlite3.connect(pathlib.Path(database).as_uri() + '?mode=rw', uri=True) as db:
+                            if db.execute("SELECT 1 FROM sqlite_master WHERE name='session_restarts'").fetchone():
+                                db.executemany('DELETE FROM session_restarts WHERE session=?',
+                                               [(row[0],) for row in snapshot])
                     rollback = pathlib.Path(str(binary) + '.rollback-' + stamp)
                     shutil.copy2(backup, rollback)
                     rollback.replace(binary)

@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import shutil
+import sqlite3
 import tarfile
 import tempfile
 import types
@@ -299,6 +300,22 @@ class DeploymentTests(unittest.TestCase):
                                      sha256=hashlib.sha256(candidate.read_bytes()).hexdigest(),
                                      commit=COMMIT, source_digest=DIGEST, service='test.service',
                                      verify_seconds=1, allow_restart_active=False)
+
+    def test_legacy_upgrade_hands_off_only_open_web_threads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp) / 'agent.db'
+            with sqlite3.connect(path) as db:
+                db.execute('CREATE TABLE sessions(id TEXT PRIMARY KEY, value TEXT)')
+                base = dict(mode='web', state='ready', projectId='p', running=True)
+                for key, extra in [('busy', {}), ('idle', dict(running=False)), ('cli', dict(mode='cli')),
+                                   ('external', dict(external=True)), ('closed', dict(state='closed'))]:
+                    db.execute('INSERT INTO sessions VALUES(?,?)',
+                               (key, json.dumps({**base, **extra, 'threadId': key})))
+            self.assertFalse(any(row[-1] for row in remote.legacy_sessions(path, 1)))
+            self.assertEqual(remote.handoff_sessions(path, remote.legacy_sessions(path, 0)), 3)
+            with sqlite3.connect(path) as db:
+                self.assertEqual(dict(db.execute('SELECT * FROM session_restarts')),
+                                 {'busy': 1, 'external': 0, 'idle': 0})
 
     def test_busy_agent_is_never_stopped(self):
         with tempfile.TemporaryDirectory() as temp:

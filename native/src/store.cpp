@@ -218,6 +218,8 @@ Store::Store(const std::string &dir, bool authoritative, const std::string &cach
     }
     run("PRAGMA journal_mode=WAL");
     run("BEGIN IMMEDIATE");
+    run("CREATE TABLE IF NOT EXISTS session_restarts(session TEXT PRIMARY KEY, interrupted INTEGER "
+        "NOT NULL)");
     run("CREATE TABLE IF NOT EXISTS thread_notes(project TEXT NOT NULL, thread TEXT NOT NULL, "
         "text TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(project,thread))");
     run("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,value TEXT NOT NULL,source TEXT)");
@@ -378,6 +380,7 @@ Store::Store(const std::string &dir, bool authoritative, const std::string &cach
                       Json::parse(record.at("result").get<std::string>()));
     for (auto &s : authoritative ? sessions(true) : Json::array())
       if (s["state"] == "ready" || s["state"] == "starting" || s["state"] == "closing") {
+        remember_restart(s, true);
         s["state"] = s["state"] == "closing" ? "closed" : "failed";
         s["running"] = false;
         if (s.contains("promptQueue"))
@@ -463,6 +466,25 @@ Json Store::sessions(bool active_only) {
                : "SELECT value FROM sessions WHERE COALESCE(json_extract(value,'$.deleted'),0)=0"))
     result.push_back(Json::parse(r["value"].get<std::string>()));
   return result;
+}
+void Store::remember_restart(const Json &session, bool allow_continue) {
+  if (session.value("state", "") != "ready" || session.value("mode", "") != "web" ||
+      !session.contains("threadId") || session.value("archived", false) ||
+      session.value("deleted", false))
+    return;
+  const bool interrupted =
+      allow_continue && session.value("running", false) && !session.value("external", false) &&
+      !session.value("interruptRequested", false) && !session.value("approvalPending", false) &&
+      session.value("promptQueue", Json::array()).empty();
+  run("INSERT OR IGNORE INTO session_restarts(session,interrupted) VALUES(?,?)",
+      {session.at("id"), interrupted ? 1 : 0});
+}
+Json Store::take_restarts() {
+  // Retire the snapshot before issuing any RPC. A crash cannot replay a start.
+  auto rows =
+      query("SELECT session,interrupted FROM session_restarts ORDER BY interrupted DESC,session");
+  run("DELETE FROM session_restarts");
+  return rows;
 }
 Json Store::thread_note(const std::string &project, const std::string &thread) {
   const auto rows = query("SELECT text,version FROM thread_notes WHERE project=? AND thread=?",

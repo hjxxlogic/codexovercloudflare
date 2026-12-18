@@ -59,7 +59,7 @@ struct Runtime {
   std::map<std::string, std::string> requests;
   std::deque<QueuedCommand> commands;
   std::map<std::string, Json> deliveries, result_routes;
-  Json immediate_delivery, interrupt_target;
+  Json immediate_delivery, interrupt_target, restart_task;
   std::string cli_delivery_stream;
   bool rpc_delivery = false;
   int64_t rpc_sent = 0, rpc_credit = 0, rpc_byte_credit = 0;
@@ -166,6 +166,7 @@ public:
       updater_.request();
       check_update();
       connect();
+      restore_sessions();
       maintain();
     });
     worker_ = std::thread([this] {
@@ -183,6 +184,105 @@ public:
         asio::post(relay_io_, [this] { relay_io_.stop(); });
       relay_work_.reset();
     });
+  }
+  void restore_sessions() {
+    for (const auto &entry : store_.take_restarts()) {
+      const auto previous = entry.at("session").get<std::string>();
+      if (previous.rfind(config_.at("hostId").get<std::string>() + "~", 0) != 0)
+        continue;
+      try {
+        const auto old = store_.get(previous);
+        if (old.at("mode") != "web" || old.value("archived", false) || !old.contains("threadId"))
+          continue;
+        const Json args = {{"projectId", old.at("projectId")},
+                           {"mode", "web"},
+                           {"threadId", old.at("threadId")},
+                           {"external", old.value("external", false)},
+                           {"cwAccountId", old.value("cwAccountId", "")}};
+        const Json intent = {{"requestId", uuid()},
+                             {"instance", store_.operation_instance()},
+                             {"owner", delivery_digest("agent-restart:" + previous)}};
+        const auto key =
+            store_.operation_begin(intent, "create", args).at("key").get<std::string>();
+        auto finish = [this, key, args, intent, previous,
+                       interrupted = entry.at("interrupted") == 1](Json session, Json error) {
+          store_.operation_finish(key, error.is_null() ? Json{{"data", session}}
+                                                       : Json{{"error", error}});
+          store_.operation_ack(intent, "create", args);
+          std::cerr << Json{{"event", "session_restore"},
+                            {"previous", previous},
+                            {"result", error.is_null() ? "ready" : error.value("code", "ERROR")}}
+                           .dump()
+                    << '\n';
+          if (!error.is_null() || stopped_)
+            return;
+          send({{"type", "sessions-changed"}});
+          if (interrupted && !session.value("external", false)) {
+            try {
+              continue_after_restart(session);
+            } catch (const std::exception &failure) {
+              std::cerr << Json{{"event", "session_continue_failed"},
+                                {"code", error_data(failure).at("code")}}
+                               .dump()
+                        << '\n';
+            }
+          }
+        };
+        try {
+          control("create", args, finish, "", key, previous);
+        } catch (const std::exception &failure) {
+          finish(nullptr, error_data(failure));
+        }
+      } catch (const std::exception &failure) {
+        std::cerr << Json{{"event", "session_restore"},
+                          {"previous", previous},
+                          {"result", error_data(failure).at("code")}}
+                         .dump()
+                  << '\n';
+      }
+    }
+  }
+  void continue_after_restart(const Json &session) {
+    const auto id = session.at("id").get<std::string>();
+    const auto rt = runtimes_.at(id);
+    check_busy(session);
+    const std::string text =
+        "Agent "
+        "重启前的任务被中断。请先核对对话、工作区和已有执行结果，确认进度，只继续尚未完成的步骤。不"
+        "要重复已完成的操作，结果不确定或需要授权时请先询问。";
+    const Json params = {
+        {"threadId", session.at("threadId")},
+        {"input",
+         Json::array({{{"type", "text"}, {"text", text}, {"text_elements", Json::array()}}})}};
+    // This turn has no browser delivery stream. Give it a distinct, interruptible identity.
+    rt->restart_task = {{"requestId", uuid()},
+                        {"stream", uuid()},
+                        {"controlEpoch", 1},
+                        {"instance", store_.delivery_instance()},
+                        {"owner", "agent-restart"}};
+    rt->process->request(
+        "turn/start", params,
+        [this, id](Json, Json error) {
+          if (error.is_null() || !runtimes_.count(id))
+            return;
+          auto current = store_.get(id);
+          if (error.value("code", "") != "RESULT_UNKNOWN" && !current.contains("turnId")) {
+            current["running"] = false;
+            store_.save(current);
+          }
+          emit(id, "warning",
+               {{"message", "Restart continuation unconfirmed. Check progress before retrying."}});
+        },
+        [this, id, params, text, rt] {
+          if (stopped_ || store_.get(id).at("state") != "ready")
+            throw Error("SESSION_CLOSED", "Stopped before restart continuation");
+          flush_events();
+          publish(id, store_.history_turn_admit(id, params,
+                                                {{"text", text},
+                                                 {"requestId", rt->restart_task.at("requestId")},
+                                                 {"automatic", true}},
+                                                rt->restart_task, true));
+        });
   }
   void wait_signal() {
 #ifndef _WIN32
@@ -1173,7 +1273,8 @@ public:
     }
   }
   void control(const std::string &action, const Json &d, Completion done,
-               const std::string &owner = "", const std::string &operation_key = "") {
+               const std::string &owner = "", const std::string &operation_key = "",
+               const std::string &resumed_from = "") {
     if (action == "delivery") {
       const auto id = d.at("sessionId").get<std::string>();
       const auto session = store_.get(id);
@@ -1707,7 +1808,8 @@ public:
           !valid_id(d.at("threadId").get<std::string>()))
         throw Error("INVALID_REQUEST", "Invalid history thread");
       for (auto &o : store_.sessions(true))
-        if (o.value("threadId", Json()) == d.at("threadId") && o["state"] == "ready")
+        if (o.value("threadId", Json()) == d.at("threadId") &&
+            (o["state"] == "ready" || o["state"] == "starting"))
           throw Error("SESSION_BUSY", "Thread already has an active session");
     }
     if (d.value("external", false) && !d.contains("threadId"))
@@ -1725,6 +1827,8 @@ public:
       s["cwAccountId"] = d.value("cwAccountId", "");
     if (d.contains("threadId"))
       s["threadId"] = d.at("threadId");
+    if (!resumed_from.empty())
+      s["resumedFrom"] = resumed_from;
     auto id = s["id"].get<std::string>();
     auto rt = std::make_shared<Runtime>();
     bool session_saved = false;
@@ -2800,6 +2904,7 @@ public:
         rt->approvals.clear();
       s["running"] = false;
       s.erase("turnId");
+      s.erase("approvalPending");
       store_.save(s);
     }
     if (s["mode"] == "web" && method == "serverRequest/resolved" && !m.contains("id") &&
@@ -2809,6 +2914,10 @@ public:
       auto pending = rt->approvals.find(key);
       if (pending != rt->approvals.end() && is_mcp_tool_approval(pending->second.rpc)) {
         rt->approvals.erase(pending);
+        if (rt->approvals.empty()) {
+          s.erase("approvalPending");
+          store_.save(s);
+        }
         emit(id, "approvalResolved", {{"approvalId", key}});
       }
     }
@@ -2849,6 +2958,8 @@ public:
         return;
       }
       if (s["mode"] == "web") {
+        s["approvalPending"] = true;
+        store_.save(s);
         emit(id, "approval",
              {{"approvalId", key},
               {"runtimeId", rt->runtime_id},
@@ -3186,7 +3297,10 @@ public:
           if ((s.contains("turnId") && target.value("turnId", "") != s.at("turnId")) ||
               (!s.contains("turnId") && target.contains("turnId")))
             throw Error("TARGET_NOT_FOUND", "Interruption must name the original active turn");
-          store_.delivery_cancel(id, target);
+          if (original != rt->restart_task)
+            store_.delivery_cancel(id, target);
+          s["interruptRequested"] = true;
+          store_.save(s);
           if (s.contains("turnId"))
             rt->process->request("turn/interrupt",
                                  {{"threadId", s.at("threadId")}, {"turnId", s.at("turnId")}},
@@ -3244,6 +3358,11 @@ public:
       rt->process->send(
           {{"id", m["id"]}, {"error", {{"code", -32000}, {"message", "Approval timed out"}}}});
     rt->approvals.erase(it);
+    if (rt->approvals.empty()) {
+      auto current = store_.get(id);
+      current.erase("approvalPending");
+      store_.save(current);
+    }
     emit(id, "approvalResolved", {{"approvalId", key}, {"allow", allow}});
   }
   void auto_approve(const std::string &id, const std::string &key) {
@@ -3630,6 +3749,8 @@ public:
     auto running = runtimes_;
     for (auto &[id, runtime] : running) {
       try {
+        if (!runtime->fresh_empty_web)
+          store_.remember_restart(store_.get(id), runtime->approvals.empty());
         stop(id);
       } catch (const std::exception &error) {
         std::cerr << Json{{"event", "shutdown_storage_failure"},

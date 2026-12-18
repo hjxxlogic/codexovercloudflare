@@ -1648,6 +1648,10 @@
         ],
         "additionalProperties": false
       },
+      "resumedFrom": {
+        "type": "string",
+        "maxLength": 201
+      },
       "archived": {
         "type": "boolean"
       },

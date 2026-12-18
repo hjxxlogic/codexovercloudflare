@@ -76,6 +76,7 @@ import {
   lastHost,
   rememberHost,
   restoreWorkspace,
+  restoredSession,
   type WorkspaceState,
 } from './workspace-state.ts';
 import { HistoryCache, type HistoryPage } from './history.ts';
@@ -818,6 +819,8 @@ function App({
             if (!available.some((p: any) => p.id === current.projectId))
               return undefined;
             return (() => {
+              const resumed = restoredSession(current, result.data);
+              if (resumed) return resumed;
               const updated = result.data.find(
                 (s: Session) => s.id === current.id,
               );
