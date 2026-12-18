@@ -329,6 +329,7 @@ export class AgentEndpoint extends EventEmitter {
         [
           'get',
           'stop',
+          'note',
           'history',
           'snapshot',
           'queue',

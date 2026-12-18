@@ -163,12 +163,13 @@ export function ActiveSessions({
       {rows.map(({ host, session, projectName }) => (
         <button
           className="session welcome-active-session"
+          title={session.note?.text || undefined}
           key={session.id}
           onClick={() => onContinue(host.id, session)}
         >
           <span className="welcome-session-title">
             <span>{session.title || t('进行中的对话')}</span>
-            <SessionStatus session={session} />
+            <SessionStatus session={session} note={session.note?.text} />
           </span>
           <small>
             {host.name || host.id}

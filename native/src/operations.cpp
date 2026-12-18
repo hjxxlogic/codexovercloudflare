@@ -15,8 +15,8 @@ std::string operation_digest(const std::string &action, const Json &data) {
 } // namespace
 bool operation_write(const std::string &action, const Json &data) {
   const auto operation = data.is_object() ? data.value("operation", "") : "";
-  return action == "threadManage" || action == "create" || action == "stop" || action == "queue" ||
-         action == "answer" || action == "python" ||
+  return action == "note" || action == "threadManage" || action == "create" || action == "stop" ||
+         action == "queue" || action == "answer" || action == "python" ||
          (action == "projectManage" && operation != "list" && operation != "browse") ||
          (action == "files" && (operation == "begin" || operation == "finish")) ||
          (action == "terminal" && (operation == "open" || operation == "close"));

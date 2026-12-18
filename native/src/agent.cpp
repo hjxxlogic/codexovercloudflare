@@ -1538,6 +1538,12 @@ public:
       }
       return;
     }
+    if (action == "note") {
+      const auto result = store_.update_note(d);
+      done(result, nullptr);
+      send({{"type", "sessions-changed"}});
+      return;
+    }
     if (action == "threads") {
       auto p = project(d.at("projectId"));
       if (listing_threads_ || managing_thread_)
@@ -1589,6 +1595,8 @@ public:
                                   {"name", t.value("name", Json())},
                                   {"updatedAt", t.value("updatedAt", int64_t(0))},
                                   {"archived", d.value("archived", false)}});
+                  if (d.value("mode", "") == "web")
+                    data.back()["note"] = store_.thread_note(d.at("projectId"), t.at("id"));
                 }
               done({{"data", data}, {"nextCursor", result.value("nextCursor", Json())}}, nullptr);
             });
@@ -1606,6 +1614,8 @@ public:
     if (action == "get") {
       auto info = store_.get(d.at("sessionId"));
       auto it = runtimes_.find(info["id"]);
+      if (info.at("mode") == "web" && info.contains("threadId"))
+        info["note"] = store_.thread_note(info.at("projectId"), info.at("threadId"));
       info["canReattach"] = info["mode"] != "cli" || it == runtimes_.end() ||
                             (it->second->epoch == 0 && (it->second->pending_epoch == 0 ||
                                                         it->second->pending_expires <= now()));

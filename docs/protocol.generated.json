@@ -1630,6 +1630,24 @@
         "type": "string",
         "pattern": "^[a-zA-Z0-9_-]{1,100}$"
       },
+      "note": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "text",
+          "version"
+        ],
+        "additionalProperties": false
+      },
       "archived": {
         "type": "boolean"
       },
@@ -2626,6 +2644,53 @@
               "threadId",
               "mode",
               "operation"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "action",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "const": "note"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,100}~[a-zA-Z0-9_-]{1,100}$"
+              },
+              "threadId": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+              },
+              "mode": {
+                "type": "string",
+                "const": "web"
+              }
+            },
+            "required": [
+              "text",
+              "version",
+              "sessionId",
+              "threadId",
+              "mode"
             ],
             "additionalProperties": false
           }

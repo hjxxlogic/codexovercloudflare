@@ -17,6 +17,7 @@ export type SessionTarget = {
   session?: Session;
   directory?: string;
   projectName?: string;
+  note?: string;
 };
 export type SessionPaneProps = {
   initial?: SessionTarget;
@@ -184,7 +185,7 @@ export function SessionTabs({
                   }
                 }}
                 aria-label={labels[index].label}
-                title={[labels[index].label, tab.target?.host]
+                title={[tab.target?.note, labels[index].label, tab.target?.host]
                   .filter(Boolean)
                   .join('\n')}
               >

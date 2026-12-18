@@ -218,6 +218,8 @@ Store::Store(const std::string &dir, bool authoritative, const std::string &cach
     }
     run("PRAGMA journal_mode=WAL");
     run("BEGIN IMMEDIATE");
+    run("CREATE TABLE IF NOT EXISTS thread_notes(project TEXT NOT NULL, thread TEXT NOT NULL, "
+        "text TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(project,thread))");
     run("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,value TEXT NOT NULL,source TEXT)");
     run("CREATE INDEX IF NOT EXISTS sessions_state ON sessions(json_extract(value,'$.state'),id)");
     run("CREATE INDEX IF NOT EXISTS sessions_project ON "
@@ -462,6 +464,35 @@ Json Store::sessions(bool active_only) {
     result.push_back(Json::parse(r["value"].get<std::string>()));
   return result;
 }
+Json Store::thread_note(const std::string &project, const std::string &thread) {
+  const auto rows = query("SELECT text,version FROM thread_notes WHERE project=? AND thread=?",
+                          {project, thread});
+  return rows.empty() ? Json{{"text", ""}, {"version", 0}} : rows.at(0);
+}
+Json Store::update_note(const Json &request) {
+  const auto session = get(request.at("sessionId"));
+  if (session.at("mode") != "web" || request.value("mode", "") != "web")
+    throw Error("FORBIDDEN", "Shared notes require a web session");
+  const auto project = session.at("projectId").get<std::string>();
+  const auto thread = session.value("threadId", "");
+  if (thread.empty() || request.value("threadId", "") != thread || !request.contains("text") ||
+      !request.at("text").is_string() ||
+      request.at("text").get_ref<const std::string &>().size() > 2048 ||
+      !request.contains("version") || !request.at("version").is_number_integer())
+    throw Error("INVALID_REQUEST", "Invalid thread note");
+  for (unsigned char c : request.at("text").get_ref<const std::string &>())
+    if (c < 32 && c != '\t' && c != '\r' && c != '\n')
+      throw Error("INVALID_REQUEST", "Unsupported control character in note");
+  const auto current = thread_note(project, thread);
+  if (request.at("version") != current.at("version"))
+    throw Error("NOTE_CONFLICT", "Shared session note has changed");
+  const auto version = current.at("version").get<int64_t>() + 1;
+  // Keep a revision after clearing so a delayed write cannot resurrect a note.
+  run("INSERT INTO thread_notes(project,thread,text,version) VALUES(?,?,?,?) "
+      "ON CONFLICT(project,thread) DO UPDATE SET text=excluded.text,version=excluded.version",
+      {project, thread, request.at("text"), version});
+  return {{"version", version}};
+}
 Json Store::session_page(const Json &filters) {
   std::string sql = "SELECT id,value FROM sessions WHERE id>?";
   Json args = Json::array({filters.value("cursor", "")});
@@ -478,11 +509,17 @@ Json Store::session_page(const Json &filters) {
   std::string cursor;
   for (auto &row : rows) {
     auto value = row["value"].get<std::string>();
+    auto session = Json::parse(value);
+    if (session.value("mode", "") == "web" && !session.value("deleted", false) &&
+        session.contains("threadId")) {
+      session["note"] = thread_note(session.at("projectId"), session.at("threadId"));
+      value = session.dump();
+    }
     if (value.size() > 96 * 1024)
       throw Error("MESSAGE_TOO_LARGE", "Session metadata exceeds page budget");
     if (data.size() == 100 || bytes + value.size() > 96 * 1024)
       break;
-    data.push_back(Json::parse(value));
+    data.push_back(std::move(session));
     bytes += value.size();
     cursor = row["id"];
   }

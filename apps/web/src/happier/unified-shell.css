@@ -848,3 +848,14 @@
   padding: 16px 72px;
   min-height: 64px;
 }
+
+.session-note textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0;
+  resize: vertical;
+}

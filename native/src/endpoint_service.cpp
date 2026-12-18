@@ -389,6 +389,8 @@ void EndpointService::request(const std::string &link, const Json &d) {
           {{"type", "ide-setup-request"}, {"wire", id}, {"data", body}, {"endpointLink", link}});
       return;
     }
+    if (action == "threads")
+      args["mode"] = identity.at("role");
     if (action == "threadManage") {
       if (body.is_null())
         throw Error("INVALID_REQUEST", "Thread management requires a mutation body");
@@ -440,16 +442,19 @@ void EndpointService::request(const std::string &link, const Json &d) {
       args["cwAccountId"] = identity.at("accountId");
     } else if (action == "list")
       args.erase("cwAccountId");
-  } else if (std::regex_match(path, match,
-                              std::regex("/sessions/([\\w~-]+)(?:/"
-                                         "(attach|takeover|stop|approvals|approval|queue|delivery|"
-                                         "snapshot|history))?"))) {
+  } else if (std::regex_match(
+                 path, match,
+                 std::regex("/sessions/([\\w~-]+)(?:/"
+                            "(attach|takeover|stop|approvals|approval|queue|note|delivery|"
+                            "snapshot|history))?"))) {
     session = match[1];
     const auto name = match[2].str();
     require_access(link, "access");
     if ((name == "stop" || name == "queue" || name == "approval") && !d.contains("intent"))
       throw Error("UPGRADE_REQUIRED", "Mutation requires persisted original request");
-    check_session(link, session, name == "stop");
+    check_session(link, session,
+                  name == "stop" || (name == "note" && d.contains("intent") &&
+                                     d.at("intent").value("ack", false)));
     if (name == "attach" || name == "takeover") {
       if (args.value("delivery", 0) != 2)
         throw Error("UPGRADE_REQUIRED", "delivery:2 required");

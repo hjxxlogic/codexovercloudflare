@@ -21,9 +21,15 @@ export type OperationIntent = z.infer<typeof operationIntentSchema>;
 // identity. Beginning/publishing an upload requires the HTTP original ledger.
 export function operationWrite(action: string, data: { operation?: string }) {
   return (
-    ['create', 'stop', 'queue', 'answer', 'threadManage', 'python'].includes(
-      action,
-    ) ||
+    [
+      'create',
+      'stop',
+      'queue',
+      'answer',
+      'threadManage',
+      'note',
+      'python',
+    ].includes(action) ||
     (action === 'projectManage' &&
       !['list', 'browse'].includes(data.operation || '')) ||
     (action === 'files' &&
@@ -305,12 +311,25 @@ export const contextUsageSchema = z.object({
     .nullable(),
 });
 
+const noteText = z
+  .string()
+  .refine(
+    (text) =>
+      new TextEncoder().encode(text).length <= 2048 &&
+      [...text].every((c) => c >= ' ' || '\t\r\n'.includes(c)),
+  );
+export const sharedNoteSchema = z.object({
+  text: noteText,
+  version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+export type SharedNote = z.infer<typeof sharedNoteSchema>;
 export const sessionSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,100}~[a-zA-Z0-9_-]{1,100}$/),
   projectId: idSchema,
   mode: z.enum(['web', 'cli']),
   state: z.enum(['starting', 'ready', 'closing', 'closed', 'failed']),
   threadId: idSchema.optional(),
+  note: sharedNoteSchema.optional(),
   archived: z.boolean().optional(),
   deleted: z.boolean().optional(),
   external: z.boolean().optional(),
@@ -709,6 +728,14 @@ export const controlCommandSchema = z.discriminatedUnion('action', [
       mode: z.enum(['web', 'cli']),
       operation: z.enum(['archive', 'unarchive', 'delete']),
       confirm: z.boolean().optional(),
+    }),
+  ),
+  control(
+    'note',
+    sharedNoteSchema.extend({
+      sessionId: sessionIdSchema,
+      threadId: idSchema,
+      mode: z.literal('web'),
     }),
   ),
   control('get', z.object({ sessionId: sessionIdSchema })),

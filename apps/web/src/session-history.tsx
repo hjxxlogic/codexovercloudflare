@@ -1,6 +1,9 @@
 import { IconButton } from './happier/icon-button.tsx';
 import { t, localeTag } from './i18n.ts';
-import type { Session } from '../../../packages/protocol/src/index.ts';
+import type {
+  Session,
+  SharedNote,
+} from '../../../packages/protocol/src/index.ts';
 import {
   sessionPriority,
   sessionStatusDetails,
@@ -10,11 +13,13 @@ import {
 export type Thread = {
   id: string;
   preview: string;
+  note?: SharedNote;
   name?: string;
   updatedAt: number;
   archived?: boolean;
 };
 export function SessionHistory({
+  notes,
   sessions,
   threads,
   project,
@@ -39,6 +44,7 @@ export function SessionHistory({
     threadId: string,
     operation: 'archive' | 'unarchive' | 'delete',
   ) => void;
+  notes?: ReadonlyMap<string, SharedNote>;
   sessions: Session[];
   threads: Thread[];
   project: string;
@@ -110,6 +116,7 @@ export function SessionHistory({
       {loading && <p role="status">{t('正在读取历史目录…')}</p>}
       {visible.map(([key, row]) => {
         const { session, thread } = row;
+        const note = notes?.get(key)?.text;
         const active = session?.state === 'ready';
         const title =
           thread?.name ||
@@ -125,19 +132,29 @@ export function SessionHistory({
               className={`session ${compact ? 'session-compact' : ''} ${current ? 'active' : ''}`}
               disabled={archived ? !session : !session && (creating || !online)}
               onClick={() => (session ? onSelect(session) : onResume(key))}
-              title={
+              title={[
+                note,
                 compact
                   ? `${thread?.preview || title}\n${sessionStatusDetails(session).description}`
-                  : thread?.preview || title
-              }
+                  : thread?.preview || title,
+              ]
+                .filter(Boolean)
+                .join('\n')}
             >
-              {compact && <SessionStatus session={session} iconOnly />}
+              {compact && (
+                <SessionStatus session={session} note={note} iconOnly />
+              )}
               <span>{title}</span>
-              {!compact && <SessionStatus session={session} />}
+              {!compact && <SessionStatus session={session} note={note} />}
               {compact ? (
                 <time
                   dateTime={new Date(activity(row)).toISOString()}
-                  title={new Date(activity(row)).toLocaleString(localeTag())}
+                  title={[
+                    note,
+                    new Date(activity(row)).toLocaleString(localeTag()),
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
                 >
                   {new Date(activity(row)).toLocaleDateString(localeTag(), {
                     month: 'short',

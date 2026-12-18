@@ -85,6 +85,11 @@ import {
   cacheCapacityError,
   historyCacheErrorMessage,
 } from './cache-budget.ts';
+import {
+  SessionNoteEditor,
+  threadNotes,
+  legacyNote,
+} from './session-notes.tsx';
 import { SessionHistory, type Thread } from './session-history.tsx';
 import {
   ActiveSessions,
@@ -196,6 +201,7 @@ function App({
   const localHistory = useRef<HistoryCache | null>(null);
   const catalog = useRef<HistoryCache | null>(null);
   const operations = useRef<OperationClient | null>(null);
+  const [noteScope, setNoteScope] = useState('');
   const [catalogHost, setCatalogHost] = useState('');
   const catalogScope = useRef('');
   const savedWorkspace = useRef<WorkspaceState | undefined>(undefined);
@@ -299,6 +305,14 @@ function App({
     [pending, setPending] = useState(false),
     [busy, setBusy] = useState(false),
     [takeover, setTakeover] = useState(false);
+  const notes = useMemo(
+    () => threadNotes(project, sessions, threads, selected),
+    [project, sessions, threads, selected],
+  );
+  const sharedNote = selected?.threadId
+    ? notes.get(selected.threadId)
+    : undefined;
+  const note = sharedNote?.text;
   const tabProject = projects.find(
     (item) => item.id === (selected?.projectId || project),
   );
@@ -308,6 +322,7 @@ function App({
         host,
         project,
         session: selected,
+        note,
         directory: tabProject?.path,
         projectName: tabProject?.name,
       },
@@ -322,6 +337,7 @@ function App({
     selected,
     threads,
     navigationOpen,
+    note,
     tabProject?.path,
     tabProject?.name,
   ]);
@@ -441,6 +457,26 @@ function App({
     `${host}:${selected?.id ?? ''}`,
   );
   const [revision, setRevision] = useState(0);
+  // The selected conversation may be outside the first catalog and history pages.
+  useEffect(() => {
+    if (!online || !selected?.threadId || catalogHost !== host) return;
+    const controller = new AbortController();
+    const id = selected.id;
+    void api('/sessions/' + id, undefined, controller.signal)
+      .then(({ note }) => {
+        if (!controller.signal.aborted && note)
+          setSelected((current) =>
+            current?.id === id && (current.note?.version ?? -1) < note.version
+              ? { ...current, note }
+              : current,
+          );
+      })
+      .catch(() => {
+        /* Keep the cached note while reconnecting. */
+      });
+    return () => controller.abort();
+  }, [online, selected?.id, selected?.threadId, catalogHost, host, revision]);
+
   const snapshotPending = useRef<Promise<void> | undefined>(undefined);
   const snapshotDirty = useRef(false);
   async function refresh() {
@@ -877,6 +913,7 @@ function App({
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
+    setNoteScope('');
     setCatalogHost('');
     catalogScope.current = '';
     savedWorkspace.current = undefined;
@@ -953,6 +990,7 @@ function App({
           operations.current = operationClient;
           void operationClient.start().catch(report);
           catalogScope.current = host;
+          setNoteScope(JSON.stringify([identity, host]));
           setCatalogHost(host);
         } catch (e) {
           loadError = e;
@@ -3543,6 +3581,7 @@ function App({
                   {t('与远程 Codex 共用历史 · 当前项目')}
                 </p>
                 <SessionHistory
+                  notes={notes}
                   compact
                   archived={archivedThreads}
                   managing={managingThread}
@@ -4371,6 +4410,41 @@ function App({
                 panel === 'details' && selected ? (
                   <section className="session-details">
                     <div className="session-details-content">
+                      <SessionNoteEditor
+                        key={JSON.stringify([
+                          noteScope,
+                          selected.threadId || selected.id,
+                        ])}
+                        note={sharedNote}
+                        legacy={legacyNote(noteScope, project, selected)}
+                        online={online}
+                        save={async (text, version) => {
+                          const client = operations.current;
+                          if (!client || !selected.threadId)
+                            throw new Error(t('未连接'));
+                          const threadId = selected.threadId;
+                          try {
+                            const result = await client.submit(
+                              '/sessions/' + selected.id + '/note',
+                              { text, version, threadId },
+                            );
+                            if (client !== operations.current) return;
+                            const updated = { text, version: result.version };
+                            const apply = (s: Session) =>
+                              s.threadId === threadId &&
+                              s.projectId === selected.projectId &&
+                              (s.note?.version ?? -1) < updated.version
+                                ? { ...s, note: updated }
+                                : s;
+                            setSelected((current) => current && apply(current));
+                            setSessions((rows) => rows.map(apply));
+                          } catch (error) {
+                            if (client === operations.current)
+                              setRevision((value) => value + 1);
+                            throw error;
+                          }
+                        }}
+                      />
                       <p className="status">
                         {t(status)}
                         {selected.external

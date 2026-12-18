@@ -78,6 +78,8 @@ public:
   Json thread_apply(const std::string &key, const Json &threads);
   void save(const Json &session);
   Json sessions(bool active_only = false);
+  Json thread_note(const std::string &project, const std::string &thread);
+  Json update_note(const Json &request);
   Json session_page(const Json &filters);
   Json get(const std::string &id, bool include_deleted = false);
   Json event(const std::string &id, const std::string &type, const Json &data);

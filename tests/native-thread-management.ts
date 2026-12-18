@@ -149,6 +149,56 @@ try {
       }),
     );
   save('ready');
+  const note = {
+    sessionId: 'host~session',
+    threadId: 'thread',
+    text: '共享备注',
+    version: 0,
+  };
+  const noteIntent = intent();
+  assert.equal((await control('note', note)).error.code, 'UPGRADE_REQUIRED');
+  assert.equal(
+    (await control('note', { ...note, threadId: 'other' }, intent())).error
+      .code,
+    'INVALID_REQUEST',
+  );
+  assert.equal(
+    (await control('note', { ...note, text: '好'.repeat(683) }, intent())).error
+      .code,
+    'INVALID_REQUEST',
+  );
+  assert.equal(
+    (await control('note', { ...note, mode: 'cli' }, intent())).error.code,
+    'FORBIDDEN',
+  );
+  assert.deepEqual((await control('note', note, noteIntent)).data, {
+    version: 1,
+  });
+  assert.deepEqual((await control('note', note, noteIntent)).data, {
+    version: 1,
+  });
+  const other = () => ({ ...intent(), owner: 'b'.repeat(64) });
+  assert.deepEqual(
+    (await control('get', { sessionId: note.sessionId, owner: 'b'.repeat(64) }))
+      .data.note,
+    { text: note.text, version: 1 },
+  );
+  assert.equal(
+    (await control('note', note, other())).error.code,
+    'NOTE_CONFLICT',
+  );
+  assert.deepEqual(
+    (await control('note', { ...note, version: 1, text: '' }, other())).data,
+    { version: 2 },
+  );
+  assert.deepEqual(
+    (await control('list', { mode: 'web', paged: true })).data.data[0].note,
+    { text: '', version: 2 },
+  );
+  assert.deepEqual(
+    (await control('note', { ...note, version: 2 }, other())).data,
+    { version: 3 },
+  );
   assert.equal(
     (await control('threadManage', body('archive'), intent())).error.code,
     'SESSION_BUSY',
@@ -189,6 +239,10 @@ try {
   // The helper uses POST parameters; the production browser/CLI use query parameters.
   assert(!activeList.error && !archivedList.error);
   assert.equal(archivedList.data.data[0].archived, true);
+  assert.deepEqual(archivedList.data.data[0].note, {
+    text: note.text,
+    version: 3,
+  });
   assert.equal(
     (await control('threadManage', body('unarchive'), intent())).data.archived,
     false,
@@ -210,6 +264,10 @@ try {
   const recovered = await control('threadManage', deleting, deletion);
   assert(!recovered.error, JSON.stringify(recovered));
   assert.equal(recovered.data.deleted, true);
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM thread_notes').get()!.n,
+    0,
+  );
   assert(recovered.intent);
   assert.equal(
     read().mutations,

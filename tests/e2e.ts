@@ -2529,6 +2529,17 @@ try {
     );
   }
   const browserSession = await sessionId(visitorPage);
+  await feature(visitorPage, /^会话详情/);
+  const noteEditor = visitorPage.getByRole('dialog').locator('.session-note');
+  await expect(noteEditor.locator('textarea')).toBeEditable({ timeout: 15000 });
+  await noteEditor.locator('textarea').fill('shared browser note');
+  await noteEditor.getByRole('button', { name: '保存备注' }).click();
+  await expect(
+    visitorPage.locator('.session-pane.focused .session.active').first(),
+  ).toHaveAttribute('title', /^shared browser note\n/, { timeout: 15000 });
+  await visitorPage
+    .getByRole('button', { name: '关闭信息', exact: true })
+    .click();
   let interruptChannel = false;
   let controlConnections = 0;
   await visitorPage.routeWebSocket('**/ws/v1/channel/**', (route) => {
@@ -2557,6 +2568,19 @@ try {
     .first()
     .click();
   assert.equal(await sessionId(visitorPage), browserSession);
+  await feature(visitorPage, /^会话详情/);
+  await expect(noteEditor.locator('textarea')).toHaveValue(
+    'shared browser note',
+  );
+  await noteEditor.locator('textarea').fill('');
+  await noteEditor.getByRole('button', { name: '保存备注' }).click();
+  await expect(
+    visitorPage.locator('.session-pane.focused .session.active').first(),
+  ).not.toHaveAttribute('title', /^shared browser note\n/);
+  await visitorPage
+    .getByRole('button', { name: '关闭信息', exact: true })
+    .click();
+  pass('Shared thread note survives reload and clears from the hover text');
   await visitorPage
     .getByText('echo: browser hello', { exact: true })
     .waitFor({ timeout: 90000 });

@@ -743,6 +743,19 @@ export const english: Record<string, string> = {
   新建对话: 'New conversation',
   在当前项目开始新对话: 'Start a conversation in this project',
   '上传、下载远程项目文件': 'Upload and download remote project files',
+  '共享备注（有权访问会话的用户均可查看和修改）':
+    'Shared note (everyone with session access can read and edit)',
+  保存备注: 'Save note',
+  '共享备注需要已建立的线程和支持此功能的 Agent。':
+    'Shared notes require an established thread and a compatible Agent.',
+  '本机旧备注（未共享）': 'Previous local note (private)',
+  填入旧备注: 'Use local note',
+  '共享备注已更新，请核对最新内容。':
+    'The shared note changed. Review its latest contents.',
+  '（空）': '(empty)',
+  使用最新备注: 'Use latest note',
+  保留我的修改: 'Keep my edits',
+  '备注最多 2048 字节。': 'Notes are limited to 2048 bytes.',
   会话详情: 'Session details',
   '连接状态、远程项目与会话操作':
     'Connection, remote project, and session actions',

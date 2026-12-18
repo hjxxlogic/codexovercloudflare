@@ -83,6 +83,8 @@ Json Store::thread_apply(const std::string &key, const Json &threads) {
     for (const auto &thread : threads) {
       const auto id = thread.at("id");
       result["threadIds"].push_back(id);
+      if (deleted)
+        run("DELETE FROM thread_notes WHERE project=? AND thread=?", {plan.at("projectId"), id});
       const Json state = {
           {"projectId", plan.at("projectId")}, {"archived", archived}, {"deleted", deleted}};
       run("INSERT INTO transport2_thread_state(thread,value) VALUES(?,?) ON CONFLICT(thread) "

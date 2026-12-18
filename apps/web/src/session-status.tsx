@@ -40,9 +40,11 @@ export function sessionStatusDetails(session?: Session) {
 
 export function SessionStatus({
   session,
+  note,
   iconOnly = false,
 }: {
   session?: Session;
+  note?: string;
   iconOnly?: boolean;
 }) {
   const { state, label, description } = sessionStatusDetails(session);
@@ -51,7 +53,7 @@ export function SessionStatus({
       className={`session-status session-status-${state}${iconOnly ? ' session-status-icon' : ''}`}
       role={iconOnly ? 'img' : undefined}
       aria-label={t('会话状态：{0}', label)}
-      title={description}
+      title={[note, description].filter(Boolean).join('\n')}
     >
       {iconOnly ? (
         <Icon name="chat" size={15} />

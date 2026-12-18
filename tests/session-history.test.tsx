@@ -159,3 +159,39 @@ it('puts running and open sessions before newer history and exposes compact stat
     expect(html).toContain(`会话状态：${label}`);
   expect(html).not.toContain('Idle duplicate');
 });
+
+it('keeps one note above the original preview and status across merged sessions', () => {
+  const session = {
+    id: 'first',
+    threadId: 'thread',
+    projectId: 'project',
+    mode: 'web',
+    state: 'closed',
+    createdAt: 1,
+  } as Session;
+  const html = renderToStaticMarkup(
+    <SessionHistory
+      compact
+      notes={new Map([['thread', { text: 'My note', version: 1 }]])}
+      sessions={[
+        session,
+        { ...session, id: 'continued', state: 'ready', running: true },
+      ]}
+      threads={[
+        { id: 'thread', name: 'Title', preview: 'Preview', updatedAt: 3 },
+      ]}
+      project="project"
+      projectName="Project"
+      search=""
+      online
+      loading={false}
+      error=""
+      creating={false}
+      onSelect={() => {}}
+      onResume={() => {}}
+    />,
+  );
+  expect(html.match(/class="history-row"/g)).toHaveLength(1);
+  expect(html).toContain('title="My note\nPreview\n运行中"');
+  expect(html).toContain('<span>Title</span>');
+});
