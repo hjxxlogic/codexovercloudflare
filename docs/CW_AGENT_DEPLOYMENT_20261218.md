@@ -25,3 +25,19 @@ GitHub 匿名 API 达到限额，使用已保存的 GitHub Actions 页面公布�
 | linux-musl | `4b4fb7c99f2a789706d9359a994f30f962b070c4458c4d36eac56980890079b9` |
 | coc-0.6.39-linux-x86_64-musl.tar.gz | `ebf9bfa9fce6643e450199f050534f0bc1f93789270a8b5b7ae2c695cb785b49` |
 | coc-agent | `67d5fefe889e60c4947a7e022c735c5da542a6e43822f626879fad285e5bfb8e` |
+
+## 生产下载包更新
+
+15:46（北京时间），按后续要求使用 `scripts/deploy-downloads.py` 将[生产下载页](https://r.xlogic.cc/downloads/)更新至 0.6.39。四个平台均来自上文同一提交和 Actions 运行。核对 GitHub 制品摘要与包内构建身份后上传，未发送更新通知。
+
+Wrangler 在配置域名时报告 100117，保留原外部 DNS。独立回读确认 Cloudflare 版本 `888c09b9-b325-4b72-bbbb-90f142e2f835` 承接全部流量，健康接口正常，96 个线上文件与暂存内容一致。Worker 模块及下载目录以外的网页内容与更新前一致。证据位于忽略目录 `.local/cw-0639/.local/deploy-downloads/50243357543/verified-live.json`。
+
+[下载文件的 SHA-256](https://r.xlogic.cc/downloads/SHA256SUMS) 如下。
+
+```text
+59ec6e79748bdb30d110ca720afc587cf6e0ed646e067c5f4777afa3d77f92c3  coc-0.6.39-linux-x86_64-debian12.tar.gz
+ebf9bfa9fce6643e450199f050534f0bc1f93789270a8b5b7ae2c695cb785b49  coc-0.6.39-linux-x86_64-musl.tar.gz
+0955133b2b43b3d6910b48e72182d71891832a965f1b000217677f2052daa2b4  coc-0.6.39-linux-x86_64-ubuntu20.04.tar.gz
+a4aeb0faa40a84906ae1af32e9170a56f2c75303aeb063e7e335950e179fb4a4  coc-0.6.39-windows-x64.zip
+50092d7799d0f643a1025675f7785c479558538e02c5b560a9b2204106794e3b  codex-over-cloudflare-0.6.39-source.tar.gz
+```
