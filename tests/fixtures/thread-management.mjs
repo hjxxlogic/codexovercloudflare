@@ -25,7 +25,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     let result = {};
     if (req.method === 'thread/list') {
       if (
-        !p.cwd &&
+        !p.useStateDbOnly &&
         (!Array.isArray(p.modelProviders) ||
           p.modelProviders.length ||
           !p.sourceKinds?.includes('subAgentThreadSpawn'))

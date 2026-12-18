@@ -1,5 +1,9 @@
 # 测试说明
 
+## 项目历史目录
+
+native-thread-management 覆盖多级子目录、相似前缀、越界软链接、来源过滤、跨页旁支及归档状态不同的父子对话。2026-12-18 本地 CTest 16 项、原生线程端点、部署脚本 22 项和会话列表 4 项通过。使用新版 C++ 目录实现连接 x9 的 Codex 0.178.0 只读核验，DMR_AI_Write 返回两条主对话，tmpwork 返回两条主对话及两条旁支，另有归档主对话和旁支各一条。未调用模型。
+
 ## Agent 重启恢复
 
 `tests/native-operations.ts` 使用模拟 Codex、真实 Agent 和临时 SQLite，验证 SIGTERM 和 SIGKILL 后只恢复打开的 CW 线程，中断任务收到一次进度核对指令，空闲线程不触发任务，自动批准保持关闭。`tests/web-workspace-state.test.ts` 检查网页选中恢复后的同项目同主机线程。部署回归 `python3 tests/agent-deploy.py` 检查旧版交接记录。

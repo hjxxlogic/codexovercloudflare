@@ -323,7 +323,7 @@ def main():
     parser.add_argument('--repository', default='hjxxlogic/codexovercloudflare')
     parser.add_argument('--commit', help='Git revision; defaults to HEAD')
     parser.add_argument('--run-id', type=int)
-    parser.add_argument('--local-build', action='store_true', help='Explicit local compilation without GitHub Actions; requires --local')
+    parser.add_argument('--local-build', action='store_true', help='Explicit local compilation without GitHub Actions; requires --local or --local-user')
     parser.add_argument('--recover-stopped-evidence', type=pathlib.Path,
                         help='Local maintenance recovery using the failed deployment’s saved idle preflight')
     parser.add_argument('--database', type=pathlib.Path)
@@ -369,8 +369,8 @@ def main():
         parser.error('--first-install requires a CI Agent artifact and an unused target')
     if args.allow_uncommitted and not args.local_build:
         parser.error('--allow-uncommitted requires --local-build')
-    if args.local_build and (not args.local or args.push or args.run_id):
-        parser.error('--local-build requires --local and forbids --push / --run-id')
+    if args.local_build and (not (args.local or args.local_user) or args.push or args.run_id):
+        parser.error('--local-build requires --local or --local-user and forbids --push / --run-id')
     if args.recover_stopped_evidence and (not args.local or not args.database):
         parser.error('Stopped recovery requires --local and --database')
     if not re.fullmatch(r'[\w.-]+/[\w.-]+', args.repository):

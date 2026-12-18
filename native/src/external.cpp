@@ -1,5 +1,6 @@
 #include "coc/external.hpp"
 #include "coc/delivery.hpp"
+#include "coc/thread_catalog.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cwchar>
@@ -74,7 +75,8 @@ void read_history_thread(std::shared_ptr<CodexProcess> process, const std::strin
         }
         const auto &source = result.at("thread");
         if (!source.contains("id") || source.at("id") != thread || !source.contains("cwd") ||
-            !source.at("cwd").is_string() || !same_project_path(source.at("cwd"), cwd)) {
+            !source.at("cwd").is_string() ||
+            (!same_project_path(source.at("cwd"), cwd) && !project_conversation(source, cwd))) {
           done(nullptr,
                {{"code", "FORBIDDEN"}, {"message", "History thread belongs to another project"}});
           return;

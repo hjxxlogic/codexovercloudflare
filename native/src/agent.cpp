@@ -21,6 +21,7 @@
 #include "coc/startup_repair.hpp"
 #include "coc/store.hpp"
 #include "coc/terminal.hpp"
+#include "coc/thread_catalog.hpp"
 #include "coc/thread_management.hpp"
 #include "coc/update.hpp"
 #include <atomic>
@@ -1667,13 +1668,11 @@ public:
           done(nullptr, error);
           return;
         }
-        process->request(
-            "thread/list",
-            {{"cwd", p["path"]},
-             {"archived", d.value("archived", false)},
-             {"limit", 50},
-             {"sortKey", "updated_at"},
-             {"cursor", d.value("cursor", Json())}},
+        list_conversations(
+            [process](Json params, Completion cb) {
+              process->request("thread/list", params, std::move(cb));
+            },
+            p.at("path"), d.value("archived", false), d.value("cursor", Json()),
             [this, process, p, d, done](Json result, Json error) {
               listing_threads_ = false;
               process->close();
@@ -1682,23 +1681,22 @@ public:
                 return;
               }
               Json data = Json::array();
-              for (auto &t : result.value("data", Json::array()))
-                if (t.value("cwd", "") == p["path"]) {
-                  auto preview = t.value("preview", "");
-                  if (preview.size() > 500) {
-                    size_t end = 500;
-                    while (end && (static_cast<unsigned char>(preview[end]) & 0xc0) == 0x80)
-                      --end;
-                    preview.resize(end);
-                  }
-                  data.push_back({{"id", t.at("id")},
-                                  {"preview", preview},
-                                  {"name", t.value("name", Json())},
-                                  {"updatedAt", t.value("updatedAt", int64_t(0))},
-                                  {"archived", d.value("archived", false)}});
-                  if (d.value("mode", "") == "web")
-                    data.back()["note"] = store_.thread_note(d.at("projectId"), t.at("id"));
+              for (auto &t : result.value("data", Json::array())) {
+                auto preview = t.value("preview", "");
+                if (preview.size() > 500) {
+                  size_t end = 500;
+                  while (end && (static_cast<unsigned char>(preview[end]) & 0xc0) == 0x80)
+                    --end;
+                  preview.resize(end);
                 }
+                data.push_back({{"id", t.at("id")},
+                                {"preview", preview},
+                                {"name", t.value("name", Json())},
+                                {"updatedAt", t.value("updatedAt", int64_t(0))},
+                                {"archived", d.value("archived", false)}});
+                if (d.value("mode", "") == "web")
+                  data.back()["note"] = store_.thread_note(d.at("projectId"), t.at("id"));
+              }
               done({{"data", data}, {"nextCursor", result.value("nextCursor", Json())}}, nullptr);
             });
       });
@@ -1864,9 +1862,8 @@ public:
         observe_external(id, rt, done);
         return;
       }
-      auto launch = [this, id, rt, d, done]() {
-        auto s = store_.get(id);
-        Json params = {{"cwd", project(s["projectId"])["path"]},
+      auto launch = [this, id, rt, d, done](const std::string &cwd) {
+        Json params = {{"cwd", cwd},
                        {"sandbox", config_["sandbox"]},
                        {"approvalPolicy", "on-request"},
                        {"approvalsReviewer", "user"}};
@@ -1922,25 +1919,26 @@ public:
                              });
       };
       if (!d.contains("threadId")) {
-        launch();
+        launch(project(s["projectId"])["path"]);
         return;
       }
-      rt->process->request("thread/read", {{"threadId", d.at("threadId")}, {"includeTurns", false}},
-                           [this, id, s, launch, done](Json result, Json error) {
-                             if (!error.is_null()) {
-                               stop(id);
-                               done(nullptr, error);
-                               return;
-                             }
-                             if (!same_project_path(result.at("thread").value("cwd", ""),
-                                                    project(s["projectId"])["path"])) {
-                               stop(id);
-                               done(nullptr, {{"code", "FORBIDDEN"},
-                                              {"message", "Thread belongs to another project"}});
-                               return;
-                             }
-                             launch();
-                           });
+      rt->process->request(
+          "thread/read", {{"threadId", d.at("threadId")}, {"includeTurns", false}},
+          [this, id, s, launch, done](Json result, Json error) {
+            if (!error.is_null()) {
+              stop(id);
+              done(nullptr, error);
+              return;
+            }
+            if (result.at("thread").value("id", "") != s.at("threadId") ||
+                !project_conversation(result.at("thread"), project(s["projectId"])["path"])) {
+              stop(id);
+              done(nullptr,
+                   {{"code", "FORBIDDEN"}, {"message", "Thread belongs to another project"}});
+              return;
+            }
+            launch(result.at("thread").at("cwd"));
+          });
     });
   }
   void external_history_failure(const std::string &id, Json error) {

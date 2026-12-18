@@ -1,4 +1,5 @@
 #include "coc/thread_management.hpp"
+#include "coc/thread_catalog.hpp"
 #include <fstream>
 #include <iostream>
 using namespace coc;
@@ -223,8 +224,77 @@ void partial_and_rollback() {
         "Cleanup recovery must not repeat delete");
 }
 } // namespace
+void conversations() {
+  Fixture f;
+  auto root = f.root / "project";
+  auto child = root / "nested" / "deep";
+  auto other = f.root / "project-copy";
+  std::filesystem::create_directories(child);
+  std::filesystem::create_directories(other);
+  auto t = f.thread("main");
+  t["cwd"] = child.u8string();
+  t["source"] = "vscode";
+  t["attachedToThreadId"] = nullptr;
+  const auto base = root.u8string();
+  check(project_conversation(t, base), "nested conversation");
+  auto outside = t;
+  outside["cwd"] = other.u8string();
+  check(!project_conversation(outside, base), "sibling prefix");
+#ifndef _WIN32
+  std::filesystem::create_directory_symlink(other, root / "escape");
+  outside["cwd"] = (root / "escape").u8string();
+  check(!project_conversation(outside, base), "symlink escape");
+#endif
+  auto exec = t, sub = t;
+  exec["source"] = "exec";
+  sub["source"] = {{"subAgent", "review"}};
+  auto request = [&](Json p, Completion cb) {
+    check(!p.contains("cwd") && p.at("sourceKinds") == Json::array({"cli", "vscode", "appServer"}),
+          "filter");
+    Json data = Json::array(), next;
+    if (p.contains("attachedToThreadId")) {
+      check(p.at("attachedToThreadId") == "main", "parent");
+      auto side = t;
+      side["attachedToThreadId"] = "main";
+      side["id"] = p.at("archived").get<bool>() ? "archived" : "side";
+      if (p.at("archived") == false && p.at("cursor").is_null()) {
+        for (int i = 0; i < 49; i++) {
+          side["id"] = std::to_string(i);
+          data.push_back(side);
+        }
+        next = "more";
+      } else
+        data.push_back(side);
+    } else if (p.at("archived") == false) {
+      if (p.at("cursor").is_null()) {
+        data = Json::array({exec, sub, outside});
+        next = "page2";
+      } else
+        data.push_back(t);
+    }
+    cb({{"data", data}, {"nextCursor", next}}, nullptr);
+  };
+  auto read = [&](bool archived, Json cursor) {
+    Json result;
+    list_conversations(request, base, archived, cursor, [&](Json r, Json error) {
+      check(error.is_null(), "list failed");
+      result = r;
+    });
+    return result;
+  };
+  auto page = read(false, nullptr);
+  check(page.at("data").size() == 50 && page["data"][0]["id"] == "main", "filtered main");
+  page = read(false, page.at("nextCursor"));
+  check(page.at("data").size() == 1 && page["data"][0]["id"] == "side" &&
+            page["nextCursor"].is_null(),
+        "side continuation");
+  page = read(true, nullptr);
+  check(page.at("data").size() == 1 && page["data"][0]["id"] == "archived",
+        "different parent archive state");
+}
 int main() {
   try {
+    conversations();
     lifecycle();
     admission();
     recovery();

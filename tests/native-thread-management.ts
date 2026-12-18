@@ -58,6 +58,7 @@ const write = (state: any) => writeFileSync(catalogFile, JSON.stringify(state));
 const thread = (id: string) => ({
   id,
   cwd: root,
+  source: 'vscode',
   createdAt: 1,
   status: { type: 'notLoaded' },
   archived: false,

@@ -1,5 +1,6 @@
 #include "coc/delivery.hpp"
 #include "coc/external.hpp"
+#include "coc/thread_catalog.hpp"
 #include <cstdlib>
 #ifdef _WIN32
 #include "coc/windows.hpp"
@@ -101,7 +102,7 @@ Json history_source_origin(const Json &thread, const std::filesystem::path &home
       !thread.contains("path") || !thread.at("path").is_string())
     unavailable();
   if (!thread.contains("cwd") || !thread.at("cwd").is_string() ||
-      !same_project_path(thread.at("cwd"), cwd))
+      (!same_project_path(thread.at("cwd"), cwd) && !project_conversation(thread, cwd)))
     throw Error("FORBIDDEN", "History source belongs to another project");
   const auto path = thread.at("path").get<std::string>();
   const auto id = thread.at("id").get<std::string>();
@@ -167,7 +168,8 @@ Json history_source_origin(const Json &thread, const std::filesystem::path &home
     next.value = -1;
   }
 #endif
-  const auto project = std::filesystem::canonical(std::filesystem::u8path(cwd), error);
+  const auto project = std::filesystem::canonical(
+      std::filesystem::u8path(thread.at("cwd").get<std::string>()), error);
   if (error)
     unavailable();
   return {{"environment", delivery_digest(evidence.dump())}, {"projectPath", project.u8string()}};

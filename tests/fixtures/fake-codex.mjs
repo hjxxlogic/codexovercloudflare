@@ -166,6 +166,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     result = {
       data: [
         {
+          source: 'vscode',
           id: 'local-history',
           name: '本地历史对话',
           preview: 'Previous local task ' + '你好'.repeat(180),
@@ -173,6 +174,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           updatedAt: 1790000000,
         },
         {
+          source: 'cli',
           id: 'external-history',
           name: '外部运行会话',
           preview: 'External Codex writer',
@@ -180,6 +182,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           updatedAt: 1790000000,
         },
         {
+          source: 'cli',
           id: 'foreign-history',
           preview: 'Forbidden project',
           cwd: '/not-allowed',
@@ -192,6 +195,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     result = {
       thread: {
         id: m.params.threadId,
+        source: 'vscode',
         cwd:
           m.params.threadId === 'foreign-history'
             ? '/not-allowed'
@@ -218,6 +222,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     result = {
       thread: {
         id: m.params.threadId,
+        source: 'vscode',
         cwd: process.cwd(),
         turns: [],
         historyMode: 'paginated',
