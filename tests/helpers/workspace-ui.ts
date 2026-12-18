@@ -59,6 +59,11 @@ export async function selectProjectId(page: Page, id: string) {
   if ((await heading.getAttribute('aria-expanded')) !== 'true')
     await heading.click();
   const selected = page.locator(`[data-project-id="${id}"]`);
-  if ((await selected.getAttribute('aria-pressed')) !== 'true')
+  // Workspace restoration can select this project and collapse its list
+  // between opening the heading and clicking the project.
+  if ((await selected.getAttribute('aria-pressed')) === 'true') {
+    await page.getByRole('button', { name: '选择会话', exact: true }).click();
+  } else {
     await selected.click();
+  }
 }
