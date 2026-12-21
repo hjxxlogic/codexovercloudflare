@@ -681,6 +681,36 @@ void atomic_turn_admission() {
             small.history(session).at("events").empty(),
         "Capacity rejection cannot leave a submitted task or partial user history");
 }
+void active_journal_cleanup() {
+  Temp temp;
+  const std::string id = "host~long-task";
+  Store store(temp.path, true, "", {{"maxSessionBytes", 131072}});
+  store.save({{"id", id}, {"mode", "web"}, {"running", true}});
+  for (int i = 0; i < 12; ++i)
+    store.event(id, "item/agentMessage/delta",
+                {{"turnId", "turn"}, {"itemId", "answer"}, {"delta", "持续输出"}});
+  const auto snapshot = store.history(id);
+  store.history_reserve(id, 16384, 8, "runtime-terminal");
+  store.history_reserve(id, 8192, 16);
+  const auto before = store.history_budget();
+  const auto free = 131072 - before.at("global").at("bytes").get<int64_t>();
+  check(free > 0, "Fixture must have space left");
+  // Demand exceeds remaining space plus existing credit by 4 KiB.
+  store.history_reserve_output(id, free + 8192 + 4096, 16);
+  check(store.history(id) == snapshot && store.get(id).at("running") == true,
+        "Output retry must preserve the live stream");
+  check(store.history_budget().at("global").at("records").get<int64_t>() ==
+            before.at("global").at("records").get<int64_t>() - 12,
+        "Only witnessed raw events can be refunded");
+  backpressure([&] { store.history_reserve_output(id, 131072, 16); });
+  store.event(id, "item/agentMessage/delta",
+              {{"turnId", "turn"}, {"itemId", "answer"}, {"delta", "继续"}});
+  const auto resumed = store.history(id);
+  check(resumed != snapshot && store.history_journal_compact().at("removedEvents") == 1 &&
+            store.history(id) == resumed,
+        "Periodic cleanup preserves subsequent projected deltas");
+  store.history_runtime_close(id, {{"state", "closed"}});
+}
 void journal_cleanup() {
   Temp temp;
   const std::string session = "host~journal-cleanup";
@@ -1276,6 +1306,7 @@ int main() {
     chunk_packing();
     inline_dedup();
     projected_history_heads();
+    active_journal_cleanup();
     journal_cleanup();
     atomic_turn_admission();
     scoped_queue_reservations();

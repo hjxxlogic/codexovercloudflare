@@ -1,5 +1,9 @@
 # 开发与本机测试
 
+## 单用户长任务部署
+
+在 `scripts/deploy-agent.py --local --binary "$HOME/.local/bin/coc-agent" --push --push-remote github --apply` 增加 `--long-task-history` 可在空闲停服后备份配置，将全局和单会话历史预算分别至少提高到 2 GiB 和 512 MiB，记录数分别至少提高到 100 万和 25.6 万。仅用于有显式配置路径的本机单用户服务，保留更大的已有值和其它配置。安装失败时尝试恢复原配置。
+
 ## 本地单账号验证
 
 仅在明确要求跳过 GitHub Actions 时，可使用 `scripts/deploy-agent.py --local-build --local-user USER --binary /absolute/path/to/coc-agent --apply` 给本机单个账号安装本地构建。需要非交互 sudo，保留空闲检查、备份及回滚。该构建未经 CI 验证，不用于正式发布。

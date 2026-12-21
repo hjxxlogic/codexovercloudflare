@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import time
+import tempfile
 
 
 def execute(args):
@@ -145,6 +146,32 @@ def handoff_sessions(database, snapshot):
         return count
 
 
+def raise_history_limits(path, stamp):
+    """Update only the four limits with the service stopped. Keep a private rollback copy."""
+    with open(str(path) + '.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original = path.read_bytes()
+        config = json.loads(original)
+        history = config.setdefault('historyStorage', {})
+        limits = {'maxBytes': 2**31, 'maxSessionBytes': 2**29,
+                  'maxRecords': 1000000, 'maxSessionRecords': 256000}
+        for key, floor in limits.items():
+            history[key] = max(history.get(key, 0), floor)
+        backup = path.with_name(path.name + '.backup-' + stamp)
+        with os.fdopen(os.open(backup, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600), 'wb') as out:
+            out.write(original)
+        candidate = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+                candidate = pathlib.Path(out.name)
+                out.write((json.dumps(config, indent=2) + '\n').encode())
+            candidate.replace(path)
+        finally:
+            if candidate:
+                candidate.unlink(missing_ok=True)
+        return backup
+
+
 def install(args):
     binary = pathlib.Path(args.binary)
     candidate = pathlib.Path(args.candidate)
@@ -168,11 +195,16 @@ def install(args):
         shutil.copy2('/proc/' + str(before['pid']) + '/exe' if before['pid'] else binary, backup)
         backup.chmod(0o700)
         database = getattr(args, 'database', None)
-        if not database and before['pid']:
+        config_path = config_backup = None
+        adjust = getattr(args, 'long_task_history', False)
+        if (not database or adjust) and before['pid']:
             command = pathlib.Path('/proc/' + str(before['pid']) + '/cmdline').read_bytes().decode().split('\0')
             if '--config' in command:
-                config = json.loads(pathlib.Path(command[command.index('--config') + 1]).read_text())
+                config_path = pathlib.Path(command[command.index('--config') + 1]).resolve(strict=True)
+                config = json.loads(config_path.read_text())
                 database = str(pathlib.Path(config['dataDir']) / 'agent.db')
+        if adjust and (not config_path or not before['idle']):
+            raise RuntimeError('History changes require an idle service with an explicit config')
         old_schema = schema_version(database)
         snapshot = []
         if (args.allow_restart_active and database and old_schema == 2 and
@@ -182,6 +214,8 @@ def install(args):
         try:
             stopped = True
             service('stop', args.service)
+            if adjust:
+                config_backup = raise_history_limits(config_path, stamp)
             candidate.replace(binary)
             handed_off = handoff_sessions(database, snapshot)
             service('start', args.service)
@@ -209,11 +243,14 @@ def install(args):
             identity(after['build'], args)
             return {'before': before, 'after': after, 'backup': str(backup),
                     'verifiedSeconds': args.verify_seconds, 'connected': connected,
+                    'configBackup': str(config_backup) if config_backup else None,
                     'legacySessionsHandedOff': handed_off}
         except Exception as error:
             if stopped:
                 try:
                     service('stop', args.service)
+                    if config_backup:
+                        config_backup.replace(config_path)
                     if getattr(args, 'recover_stopped_evidence', None) or schema_version(database) != old_schema:
                         raise RuntimeError('Database migration/recovery forbids binary-only rollback; new binary retained with service stopped')
                     if snapshot:
@@ -240,6 +277,7 @@ def main():
     parser.add_argument('--allow-restart-active', action='store_true')
     parser.add_argument('--allow-uncommitted', action='store_true')
     parser.add_argument('--recover-stopped-evidence')
+    parser.add_argument('--long-task-history', action='store_true')
     parser.add_argument('--database')
     args = parser.parse_args()
     if args.operation == 'status':

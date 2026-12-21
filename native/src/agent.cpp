@@ -2860,6 +2860,24 @@ public:
       } catch (const Error &error) {
         if (error.code != "BACKPRESSURE")
           throw;
+        const auto budget = store_.history_budget();
+        Json usage = nullptr;
+        for (const auto &row : budget.at("sessions"))
+          if (row.at("session") == id)
+            usage = row;
+        std::cerr << Json{{"event", "history_backpressure"},
+                          {"time", now()},
+                          {"reason", error.what()},
+                          {"usage", usage},
+                          {"global", budget.at("global")},
+                          {"requestedBytes", bytes},
+                          {"requestedRecords", records},
+                          {"sessionLimit", budget.at("sessionLimit")},
+                          {"sessionRecordLimit", budget.at("sessionRecordLimit")},
+                          {"globalLimit", budget.at("globalLimit")},
+                          {"recordLimit", budget.at("recordLimit")}}
+                         .dump()
+                  << '\n';
         // No source-side pause contract is assumed. Preserve all admitted
         // buffered output and stop only this producer before accepting more.
         s["historyError"] = {
@@ -3646,7 +3664,18 @@ public:
           approvals += runtime->approvals.size();
           commands += runtime->commands.size();
         }
-        const auto history_usage = store_.history_budget().at("global");
+        const auto budget = store_.history_budget();
+        const auto &history_usage = budget.at("global");
+        Json active_history = Json::array();
+        for (const auto &usage : budget.at("sessions"))
+          if (runtimes_.count(usage.at("session"))) {
+            auto row = usage;
+            row["remainingBytes"] =
+                budget.at("sessionLimit").get<int64_t>() - usage.at("bytes").get<int64_t>();
+            row["remainingRecords"] =
+                budget.at("sessionRecordLimit").get<int64_t>() - usage.at("records").get<int64_t>();
+            active_history.push_back(row);
+          }
         std::cerr << Json{{"event", "agent_metrics"},
                           {"time", now()},
                           {"runtimes", runtimes_.size()},
@@ -3660,6 +3689,7 @@ public:
                           {"fileRequests", file_requests_},
                           {"fileQueueBytes", file_bytes_},
                           {"bufferedEvents", buffered_events_.size()},
+                          {"activeHistory", active_history},
                           {"historyBytes", history_usage.at("bytes")},
                           {"historyRecords", history_usage.at("records")},
                           {"projects", projects_.usage()},

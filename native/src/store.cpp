@@ -1350,18 +1350,27 @@ Json Store::history_inline_compact() {
     throw;
   }
 }
-Json Store::history_journal_compact() {
+Json Store::history_journal_compact(const std::string &target) {
   run("BEGIN IMMEDIATE");
   try {
     // Raw events have no replay reader: clients consume durable projections.
     // Require a matching projection witness nevertheless; orphan evidence stays.
-    const auto rows = query("SELECT e.seq,e.session,s.id IS NOT NULL "
-                            "AND COALESCE(json_extract(s.value,'$.running'),0)=0 "
-                            "AND NOT EXISTS(SELECT 1 FROM transport2_history_entries "
-                            "WHERE session=e.session AND key GLOB 'reservation:*') AS eligible "
-                            "FROM events e LEFT JOIN sessions s ON s.id=e.session "
-                            "WHERE e.seq>? ORDER BY e.seq LIMIT 128",
-                            {history_journal_seq_});
+    // A controlled producer can discard raw copies even with outstanding
+    // promises. Deleting events only refunds their own charge, never a
+    // reservation, stream, body or client-visible history row.
+    const std::string select =
+        "SELECT e.seq,e.session,s.id IS NOT NULL AND ("
+        "(COALESCE(json_extract(s.value,'$.running'),0)=0 AND NOT EXISTS("
+        "SELECT 1 FROM transport2_history_entries WHERE session=e.session AND key GLOB "
+        "'reservation:*')) OR "
+        "(json_extract(s.value,'$.running')=1 AND COALESCE(json_extract(s.value,'$.external'),0)=0 "
+        "AND json_extract(s.value,'$.mode') IN ('web','cli'))) AS eligible "
+        "FROM events e LEFT JOIN sessions s ON s.id=e.session ";
+    const auto rows =
+        target.empty()
+            ? query(select + "WHERE e.seq>? ORDER BY e.seq LIMIT 128", {history_journal_seq_})
+            : query(select + "WHERE e.session=? AND e.seq>0 ORDER BY e.seq DESC LIMIT 128",
+                    {target});
     const auto before =
         query("SELECT bytes,records FROM transport2_history_budget WHERE scope='@global'").at(0);
     int64_t removed = 0, reclaimed = 0;
@@ -1418,8 +1427,9 @@ Json Store::history_journal_compact() {
         after.at("records").get<int64_t>() != before.at("records").get<int64_t>() - removed)
       throw Error("STORAGE_ERROR", "Raw history cleanup changed unexpected accounting");
     run("COMMIT");
-    history_journal_seq_ = rows.size() < 128 ? std::numeric_limits<int64_t>::min()
-                                             : rows.back().at("seq").get<int64_t>();
+    if (target.empty())
+      history_journal_seq_ = rows.size() < 128 ? std::numeric_limits<int64_t>::min()
+                                               : rows.back().at("seq").get<int64_t>();
     return {{"scanned", rows.size()}, {"removedEvents", removed}, {"reclaimedBytes", reclaimed}};
   } catch (...) {
     run("ROLLBACK");

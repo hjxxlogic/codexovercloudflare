@@ -247,6 +247,8 @@ def remote(host, operation, args, candidate='', sha256='', source_digest=''):
     command = ['python3', '-', operation, '--binary', args.binary, '--service', args.service,
                '--commit', args.commit, '--candidate', candidate, '--sha256', sha256,
                '--source-digest', source_digest, '--verify-seconds', str(args.verify_seconds)]
+    if getattr(args, 'long_task_history', False):
+        command += ['--long-task-history']
     if args.allow_restart_active:
         command += ['--allow-restart-active']
     if getattr(args, 'recover_stopped_evidence', None):
@@ -348,9 +350,14 @@ def main():
     parser.add_argument('--verify-seconds', type=int, default=120)
     parser.add_argument('--allow-restart-active', action='store_true',
                         help='Explicitly allow stopping running sessions during installation')
+    parser.add_argument('--long-task-history', action='store_true',
+                        help='Raise local Agent history budgets for long tasks during idle installation')
     parser.add_argument('--apply', action='store_true', help='Install; otherwise only prepare and inspect')
     parser.add_argument('--output', type=pathlib.Path, default=ROOT / '.local/deploy-agent')
     args = parser.parse_args()
+    if args.long_task_history and (not args.local or args.also_local_user or args.first_install
+                                   or args.recover_stopped_evidence or args.allow_restart_active):
+        parser.error('--long-task-history requires one idle --local service')
     if args.also_local_user:
         if (not args.local or args.local_build or args.first_install or args.recover_stopped_evidence
                 or args.client_binary or len(set(args.also_local_user)) != len(args.also_local_user)):

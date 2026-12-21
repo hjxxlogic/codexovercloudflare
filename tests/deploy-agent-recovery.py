@@ -15,6 +15,21 @@ spec.loader.exec_module(remote)
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_history_limits_preserve_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / 'agent.json'
+            original = b'{"other":42,"historyStorage":{"maxBytes":4294967296,"maxSessions":500}}'
+            path.write_bytes(original)
+            backup = remote.raise_history_limits(path, 'fixture')
+            self.assertEqual(backup.read_bytes(), original)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(path.read_bytes()), {'other': 42, 'historyStorage': {
+                'maxBytes': 4294967296, 'maxSessions': 500, 'maxSessionBytes': 536870912,
+                'maxRecords': 1000000, 'maxSessionRecords': 256000}})
+            backup.replace(path)
+            self.assertEqual(path.read_bytes(), original)
+
     def test_upgrade_never_restores_incompatible_binary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

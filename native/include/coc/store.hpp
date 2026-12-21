@@ -104,7 +104,7 @@ public:
   Json history_budget();
   Json history_compact();
   Json history_inline_compact();
-  Json history_journal_compact();
+  Json history_journal_compact(const std::string &target = "");
   Json history_cache_compact(const Json &verified = nullptr);
   Json history_source_register(const std::string &session, int64_t seq, const Json &origin,
                                const Json &entry, const Json &expected = nullptr);

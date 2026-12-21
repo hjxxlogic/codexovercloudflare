@@ -482,7 +482,16 @@ void Store::history_reserve_output(const std::string &session, int64_t bytes, in
       throw;
     // Prefetching a whole window is optional. Honor already admitted output
     // and use the exact bounded demand when the remaining global slack is small.
-    history_reserve(session, bytes, records);
+    try {
+      history_reserve(session, bytes, records);
+    } catch (const Error &exact) {
+      // Only retry standalone output admission. Never commit inside turn
+      // admission or replay a model request. Bound the work on the IO thread.
+      if (exact.code != "BACKPRESSURE" || !sqlite3_get_autocommit(db_) ||
+          history_journal_compact(session).at("removedEvents") == 0)
+        throw;
+      history_reserve(session, bytes, records);
+    }
   }
 }
 Json Store::history_runtime_close(const std::string &session, const Json &data) {
@@ -533,23 +542,25 @@ void Store::history_require_capacity(const std::string &session, int64_t bytes, 
     throw Error("INVALID_REQUEST", "Invalid history capacity request");
   retention_cleanup();
   const auto usage = history_budget();
-  const auto fits = [&](const Json &used, const char *byte_limit, const char *record_limit) {
+  const auto require_room = [&](const Json &used, const char *byte_limit,
+                                const char *record_limit) {
     const auto available_bytes =
         history_policy_.at(byte_limit).get<int64_t>() - used.at("bytes").get<int64_t>();
     const auto available_records =
         history_policy_.at(record_limit).get<int64_t>() - used.at("records").get<int64_t>();
-    return bytes <= available_bytes && records <= available_records;
+    if (bytes > available_bytes)
+      throw Error("BACKPRESSURE", std::string("History budget exceeded: ") + byte_limit);
+    if (records > available_records)
+      throw Error("BACKPRESSURE", std::string("History budget exceeded: ") + record_limit);
   };
-  if (!fits(usage.at("global"), "maxBytes", "maxRecords"))
-    throw Error("BACKPRESSURE", "History capacity unavailable before execution");
+  require_room(usage.at("global"), "maxBytes", "maxRecords");
   auto local =
       query("SELECT bytes,records FROM transport2_history_budget WHERE scope=?", {session});
   if (local.empty() &&
       usage.at("sessions").size() >= history_policy_.at("maxSessions").get<size_t>())
     throw Error("BACKPRESSURE", "History session capacity unavailable before execution");
-  if (!fits(local.empty() ? Json{{"bytes", 0}, {"records", 0}} : local.at(0), "maxSessionBytes",
-            "maxSessionRecords"))
-    throw Error("BACKPRESSURE", "Session history capacity unavailable before execution");
+  require_room(local.empty() ? Json{{"bytes", 0}, {"records", 0}} : local.at(0), "maxSessionBytes",
+               "maxSessionRecords");
   std::error_code error;
   const auto space =
       std::filesystem::space(std::filesystem::u8path(sqlite3_db_filename(db_, "main")), error);
