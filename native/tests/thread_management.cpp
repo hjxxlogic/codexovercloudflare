@@ -291,6 +291,21 @@ void conversations() {
   page = read(true, nullptr);
   check(page.at("data").size() == 1 && page["data"][0]["id"] == "archived",
         "different parent archive state");
+  auto legacy = t;
+  legacy.erase("attachedToThreadId");
+  auto two_pages = [&](Json params, Completion cb) {
+    Json next = params.at("cursor").is_null() ? Json("page2") : Json();
+    cb({{"data", Json::array({legacy})}, {"nextCursor", next}}, nullptr);
+  };
+  for (int i = 0; i < 2; ++i) {
+    list_conversations(two_pages, base, false, i == 0 ? Json() : page.at("nextCursor"),
+                       [&](Json r, Json error) {
+                         check(error.is_null(), "legacy page failed");
+                         page = r;
+                       });
+    check(page.at("data").size() == 1 && page.at("nextCursor").is_null() == (i == 1),
+          "Legacy history must finish after the second visible page");
+  }
 }
 int main() {
   try {

@@ -35,7 +35,7 @@ class Catalog : public std::enable_shared_from_this<Catalog> {
   Completion done;
   Json page, side, parents, next;
   Json rows = Json::array();
-  size_t index = 0;
+  size_t index = 0, page_start = 0;
   bool in_side = false;
   int remaining = 60;
 
@@ -68,6 +68,7 @@ class Catalog : public std::enable_shared_from_this<Catalog> {
             (!cursor.is_null() && cursor == (attached ? self->side : self->page)))
           throw std::runtime_error("Invalid page");
         if (!attached) {
+          self->page_start = self->rows.size();
           self->parents = std::move(data);
           self->next = cursor;
         } else {
@@ -110,7 +111,9 @@ class Catalog : public std::enable_shared_from_this<Catalog> {
     in_side = false;
     side = nullptr;
     page = next;
-    if (!page.is_null() && !rows.empty())
+    // The opposite archive scan can follow an already populated page.
+    // Earlier rows must not turn an empty parent page into a continuation.
+    if (!page.is_null() && rows.size() > page_start)
       return finish(true);
     if (page.is_null()) {
       if (opposite)
