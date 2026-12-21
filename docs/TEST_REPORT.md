@@ -6,6 +6,8 @@
 
 ## 活动任务历史回收
 
+`native-history-source` 覆盖运行中内联与分块正文、未完成条目、旧版本、改写内容、预留不变、跨读者拒绝、Unicode 分页、迟到增量、重启及空闲命令输出。原生 Agent 集成测试在普通缓存额度下验证完成正文可提前回收，文件开始事件保留零缓存压力测试。
+
 `native-history-budget` 的 `active_journal_cleanup` 在 128 KiB 测试预算中制造 4 KiB 缺口，验证重新预留、历史快照、继续追加、终止预留和真实超限拒绝。`tests/deploy-agent-recovery.py` 检查配置备份权限、原文恢复、已有更大预算与其它字段保留。
 
 ## 项目历史目录

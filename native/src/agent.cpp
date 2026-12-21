@@ -52,7 +52,7 @@ struct Runtime {
   std::shared_ptr<ExternalApprovals> external_approvals;
   std::string observer_error;
   int64_t epoch = 0, detached = now(), pending_epoch = 0, pending_expires = 0;
-  int64_t published_revision = 0;
+  int64_t published_revision = 0, source_cursor = 0;
   bool submitted = false, busy = false, queue_dispatching = false;
   bool fresh_empty_web = false;
   std::shared_ptr<RuntimeResources> resources = std::make_shared<RuntimeResources>();
@@ -117,6 +117,8 @@ class Agent {
   std::set<std::string> archive_loading_;
   size_t history_readers_ = 0;
   bool queue_recovery_web_ = false;
+  std::string last_source_runtime_;
+  int64_t source_bytes_saved_ = 0;
   uint64_t history_prepared_ = 0, history_prepare_skipped_ = 0;
 
 public:
@@ -2363,7 +2365,18 @@ public:
   void prepare_history_source(int remaining = 8) {
     if (stopped_ || !remaining || history_readers_ || !archive_loading_.empty())
       return;
-    const auto candidate = store_.history_source_candidate();
+    Json candidate;
+    // Rotate through live producers and leave every fourth slot for the
+    // existing idle cache. Each scan and each read is independently bounded.
+    if (!runtimes_.empty() && remaining % 4 != 1) {
+      auto it = runtimes_.upper_bound(last_source_runtime_);
+      if (it == runtimes_.end())
+        it = runtimes_.begin();
+      last_source_runtime_ = it->first;
+      candidate = store_.runtime_source_candidate(it->first, it->second->source_cursor);
+    }
+    if (candidate.is_null())
+      candidate = store_.history_source_candidate();
     if (candidate.is_null()) {
       asio::post(io_, [this, remaining] { prepare_history_source(remaining - 1); });
       return;
@@ -2403,13 +2416,18 @@ public:
       try {
         if (!error.is_null())
           throw Error(error.value("code", "CONTENT_UNAVAILABLE"), "Source preparation failed");
-        store_.history_source_register(id, candidate.at("seq"), source.at("origin"),
-                                       source.at("entry"), candidate);
+        if (candidate.value("replaceBody", false))
+          source_bytes_saved_ +=
+              store_.replace_history_body(candidate, source.at("origin"), source.at("entry"));
+        else {
+          store_.history_source_register(id, candidate.at("seq"), source.at("origin"),
+                                         source.at("entry"), candidate);
+          store_.history_cache_compact({{"session", id},
+                                        {"seq", candidate.at("seq")},
+                                        {"origin", source.at("origin")},
+                                        {"entry", source.at("entry")}});
+        }
         ++history_prepared_;
-        store_.history_cache_compact({{"session", id},
-                                      {"seq", candidate.at("seq")},
-                                      {"origin", source.at("origin")},
-                                      {"entry", source.at("entry")}});
       } catch (const std::exception &) {
         // Optional recovery metadata never authorizes retrying a business RPC.
         // Storage failures retain the Store's normal fail-closed callback.
@@ -3682,6 +3700,7 @@ public:
                           {"archiveReaders", archive_loading_.size()},
                           {"historyReaders", history_readers_},
                           {"historyPrepared", history_prepared_},
+                          {"historySourceBytesSaved", source_bytes_saved_},
                           {"historyPreparationSkipped", history_prepare_skipped_},
                           {"approvals", approvals},
                           {"queuedCommands", commands},

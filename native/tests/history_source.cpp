@@ -424,6 +424,126 @@ Json seed_reader(const std::filesystem::path &root, bool prepared = true, bool i
   rejects_source([&] { store.history_content(session, reference, 0); }, "CONTENT_UNAVAILABLE");
   return reference;
 }
+void runtime_recovery_cases() {
+  const auto root = std::filesystem::temp_directory_path() / ("coc-runtime-source-" + uuid());
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path path;
+    ~Cleanup() { std::filesystem::remove_all(path); }
+  } cleanup{root};
+  const auto path = (root / "state").u8string();
+  const std::string id = "host~live";
+  const Json origin = {{"environment", std::string(64, 'a')},
+                       {"projectPath", std::filesystem::canonical(root).u8string()}};
+  Json saved = Json::array();
+  {
+    Store store(path);
+    store.save({{"id", id},
+                {"threadId", "thread"},
+                {"projectId", "project"},
+                {"mode", "web"},
+                {"state", "ready"},
+                {"running", true}});
+    store.history_reserve(id, 16384, 8, "runtime-terminal");
+    int64_t cursor = 0;
+    for (const int size : {8000, 20000}) {
+      const auto item = std::to_string(size);
+      std::string text = std::string(size, 'x') + "你好🙂";
+      const auto append = [&](const std::string &delta) {
+        return store.event(id, "item/agentMessage/delta",
+                           {{"turnId", "turn"}, {"itemId", item}, {"delta", delta}});
+      };
+      const int64_t seq = append(text).at("seq");
+      auto candidate = store.runtime_source_candidate(id, cursor);
+      if (candidate.is_null() || candidate.at("seq") != seq)
+        throw std::runtime_error("Live scan did not select source body");
+      Json entry = {{"turnId", "turn"},
+                    {"completedAtMs", 1},
+                    {"item", {{"id", item}, {"type", "agentMessage"}, {"text", text}}}};
+      const auto replace = [&](Json value) {
+        return store.replace_history_body(candidate, origin, value);
+      };
+      auto pending = entry;
+      pending.erase("completedAtMs");
+      rejects_source([&] { replace(pending); }, "CONTENT_UNAVAILABLE");
+      append("tail");
+      rejects_source([&] { replace(entry); }, "CONTENT_UNAVAILABLE");
+      text += "tail";
+      entry["item"]["text"] = text;
+      cursor = seq - 1;
+      candidate = store.runtime_source_candidate(id, cursor);
+      store.history_reserve(id, 65536, 16);
+      const auto ref = store.history_reference(id, seq);
+      const auto before = store.history_budget();
+      auto wrong = entry;
+      wrong["item"]["text"] = "changed";
+      rejects_source([&] { replace(wrong); }, "CONTENT_UNAVAILABLE");
+      if (store.history_budget() != before || store.history_reference(id, seq) != ref)
+        throw std::runtime_error("Rejected recovery changed reserved capacity or content");
+      const auto savings = replace(entry);
+      if (savings <= 0 || store.history_reference(id, seq) != ref ||
+          !store.get(id).at("running").get<bool>())
+        throw std::runtime_error("Live replacement changed reference or stopped producer");
+      const auto after = store.history_budget();
+      store.history_reserve(id, 65536, 16);
+      if (store.history_budget() != after)
+        throw std::runtime_error("Source preparation spent active output credit");
+      rejects_source([&] { store.content(id, seq, 0); }, "CONTENT_UNAVAILABLE");
+      const auto credential = store.history_client_reference(id, seq, "reader");
+      rejects_source(
+          [&] { store.history_recovered_content(id, credential, origin, entry, 0, "other"); },
+          "FORBIDDEN");
+      std::string read;
+      for (int64_t offset = 0;;) {
+        auto page =
+            store.history_recovered_content(id, credential, origin, entry, offset, "reader");
+        read += page.at("text").get<std::string>();
+        if (!page.at("more").get<bool>())
+          break;
+        offset = page.at("nextOffset");
+      }
+      if (read != text || append("late").at("seq") == seq)
+        throw std::runtime_error("Live recovery or next stream segment failed");
+      saved.push_back({{"seq", seq}, {"entry", entry}, {"reference", ref}});
+    }
+    store.history_journal_compact();
+    store.history_runtime_close(id, {{"state", "closed"}});
+    const std::string idle = "host~short";
+    store.save({{"id", idle},
+                {"threadId", "thread"},
+                {"projectId", "project"},
+                {"mode", "cli"},
+                {"state", "closed"},
+                {"running", false}});
+    const Json command = {
+        {"type", "commandExecution"}, {"id", "cmd"},
+        {"command", "echo fixture"},  {"exitCode", 0},
+        {"status", "completed"},      {"aggregatedOutput", std::string(9000, 'c')}};
+    const Json completed = {{"turnId", "turn"}, {"completedAtMs", 1}, {"item", command}};
+    auto data = completed;
+    data["contentTokenCount"] = 1234;
+    const int64_t seq = store.event(idle, "item/completed", data).at("seq");
+    const auto ref = store.history_reference(idle, seq);
+    const auto next = store.history_source_candidate();
+    if (!next.value("replaceBody", false) || next.at("seq") != seq)
+      throw std::runtime_error("Short task did not offer verified replacement");
+    store.history_reserve(idle, 16384, 8);
+    rejects_source([&] { store.replace_history_body(next, origin, completed); }, "BACKPRESSURE");
+    store.history_release(idle);
+    if (store.replace_history_body(next, origin, completed) <= 0 ||
+        store.history_recovered_content(idle, ref, origin, completed, 0).at("text") !=
+            std::string(4096, 'c') ||
+        store.history_recovered_content(idle, ref, origin, completed, 8192).at("text") !=
+            std::string(808, 'c'))
+      throw std::runtime_error("Idle command source did not reconstruct original output");
+  }
+  Store reopened(path);
+  for (const auto &row : saved)
+    if (reopened.history_reference(id, row.at("seq")) != row.at("reference") ||
+        reopened.history_source_recover(id, row.at("seq"), origin, row.at("entry")) !=
+            row.at("entry").at("item").at("text"))
+      throw std::runtime_error("Restart lost verified source binding");
+}
 void candidate_scan_cases() {
   const auto root = std::filesystem::temp_directory_path() / ("coc-candidate-" + uuid());
   struct Cleanup {
@@ -1114,6 +1234,7 @@ int main(int argc, char **argv) {
     inline_cache_cases();
     evicted_prefix_cases();
     cache_fifo_cases();
+    runtime_recovery_cases();
     candidate_scan_cases();
     recovered_page_cases();
     origin_cases();

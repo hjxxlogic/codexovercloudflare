@@ -37,6 +37,8 @@ private:
   int64_t next_retention_cleanup_ = 0;
   std::map<std::string, int64_t> delivery_activity_;
   int64_t protected_history_seq_ = std::numeric_limits<int64_t>::min();
+  Json register_source(const std::string &session, int64_t seq, const Json &origin,
+                       const Json &entry, const Json &expected, bool replacing);
   void retention_init();
   void cache_forget(const std::string &physical_key);
   void cache_uncharge(const std::string &physical_key);
@@ -110,6 +112,8 @@ public:
                                const Json &entry, const Json &expected = nullptr);
   Json history_source(const std::string &session, int64_t seq, const Json &origin);
   Json history_source_candidate();
+  Json runtime_source_candidate(const std::string &session, int64_t &cursor);
+  int64_t replace_history_body(const Json &candidate, const Json &origin, const Json &entry);
   Json history_client_reference(const std::string &session, int64_t seq, const std::string &owner);
   Json history_source_plan(const std::string &session, int64_t seq, const Json &reference = nullptr,
                            const std::string &owner = "");

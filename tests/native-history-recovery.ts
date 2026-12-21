@@ -43,7 +43,10 @@ async function until(predicate: () => boolean, timeout = 15000) {
   }
 }
 const executable = (name: string) =>
-  resolve('build', name + (process.platform === 'win32' ? '.exe' : ''));
+  resolve(
+    process.env.COC_TEST_BUILD_DIR || 'build',
+    name + (process.platform === 'win32' ? '.exe' : ''),
+  );
 let child: ReturnType<typeof spawn> | undefined;
 try {
   const seeded = spawnSync(
@@ -89,7 +92,11 @@ try {
       codexPath: process.execPath,
       codexArgs: [resolve('tests/fixtures/history-source-peer.mjs')],
       historyStorage: {
-        cacheMaxBytes: 0,
+        // Completed large bodies must move to their verified source even
+        // before ordinary cache pressure. Start records use legacy eviction.
+        ...(process.argv.includes('--file-started')
+          ? { cacheMaxBytes: 0 }
+          : {}),
         retainedRecords: process.argv.includes('--retention') ? 1 : 0,
         readConcurrency: 1,
         readPageMaxBytes: 65536,

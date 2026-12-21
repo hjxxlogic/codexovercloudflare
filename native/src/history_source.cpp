@@ -90,7 +90,8 @@ Json event_template(Json event, const std::string &projection) {
     for (auto it = data.begin(); it != data.end(); ++it)
       if (it.key() != "item" && it.key() != "turnId" && it.key() != "threadId" &&
           it.key() != "itemId" && it.key() != "activeTask" && it.key() != "startedAtMs" &&
-          it.key() != "completedAtMs")
+          it.key() != "completedAtMs" &&
+          !(it.key() == "contentTokenCount" && (it->is_null() || it->is_number_integer())))
         throw Error("CONTENT_UNAVAILABLE", "History envelope has unclassified payload fields");
     Json shape = {{"id", item.at("id")}, {"type", item.at("type")}};
     // Only presence matters to reconstruction, never retain body copies here.
@@ -108,6 +109,10 @@ Json event_template(Json event, const std::string &projection) {
 } // namespace
 Json Store::history_source_register(const std::string &session, int64_t seq, const Json &origin,
                                     const Json &entry, const Json &expected) {
+  return register_source(session, seq, origin, entry, expected, false);
+}
+Json Store::register_source(const std::string &session, int64_t seq, const Json &origin,
+                            const Json &entry, const Json &expected, bool replacing) {
   const auto previous = protected_history_seq_;
   protected_history_seq_ = seq;
   struct Restore {
@@ -120,7 +125,7 @@ Json Store::history_source_register(const std::string &session, int64_t seq, con
   run(outer ? "BEGIN IMMEDIATE" : "SAVEPOINT history_source_registration");
   try {
     const auto state = get(session);
-    if (state.value("running", false))
+    if (!replacing && state.value("running", false))
       throw Error("BACKPRESSURE", "Running history cannot acquire optional recovery metadata");
     const auto rows =
         query("SELECT value,revision FROM history WHERE session=? AND seq=?", {session, seq});
@@ -200,7 +205,8 @@ Json Store::history_source_register(const std::string &session, int64_t seq, con
     if (!source.is_null() && Json::parse(source.get<std::string>()) != origin)
       throw Error("DELIVERY_STATE_MISMATCH", "History source cannot be rebound implicitly");
     if (source.is_null() || prior != encoded) {
-      if (!query("SELECT key FROM transport2_history_entries WHERE session=? AND key GLOB "
+      if (!replacing &&
+          !query("SELECT key FROM transport2_history_entries WHERE session=? AND key GLOB "
                  "'reservation:*' LIMIT 1",
                  {session})
                .empty())
@@ -261,6 +267,126 @@ Json Store::history_source(const std::string &session, int64_t seq, const Json &
                                                      {"contentId", value.at("digest")}});
   return value;
 }
+// A runtime owns its scan cursor. One large completed item can free more space
+// than hundreds of small events. Never wait for an idle global scan to wrap.
+Json Store::runtime_source_candidate(const std::string &session, int64_t &cursor) {
+  const auto state = get(session);
+  if (state.value("external", false) || !state.value("running", false) ||
+      (state.value("mode", "") != "web" && state.value("mode", "") != "cli") ||
+      !state.contains("threadId") || !state.contains("projectId"))
+    return nullptr;
+  const auto rows =
+      query("SELECT h.seq,h.revision,h.session,s.source AS origin,"
+            "json_extract(h.value,'$.data.turnId') AS turnId,"
+            "COALESCE(json_extract(h.value,'$.data.itemId'),json_extract(h.value,'$.data.item.id'))"
+            " AS itemId,"
+            "json_extract(h.value,'$.type') AS type,"
+            "COALESCE(b.bytes,length(CAST(h.value AS BLOB))) AS bytes,"
+            "h.recovery IS NULL AS local "
+            "FROM history h JOIN sessions s ON s.id=h.session LEFT JOIN bodies b ON b.seq=h.seq "
+            "WHERE h.session=? AND h.seq>? ORDER BY h.seq LIMIT 128",
+            {session, cursor});
+  for (auto row : rows) {
+    cursor = row.at("seq");
+    if (row.at("local") != 1 || row.at("bytes") < 4096 || row.at("bytes") > 1048576 ||
+        (row.at("type") != "item/agentMessage/delta" &&
+         row.at("type") != "item/commandExecution/outputDelta" &&
+         row.at("type") != "item/completed"))
+      continue;
+    row["projectId"] = state.at("projectId");
+    row["threadId"] = state.at("threadId");
+    bool valid = true;
+    for (const auto *key : {"projectId", "threadId", "turnId", "itemId"})
+      valid = valid && row.at(key).is_string() &&
+              !row.at(key).get_ref<const std::string &>().empty() &&
+              row.at(key).get_ref<const std::string &>().size() <= 200;
+    if (!valid)
+      continue;
+    if (row.at("type") == "item/completed") {
+      const auto body = query("SELECT value FROM history WHERE seq=?", {cursor});
+      if (history_cache_descriptor(Json::parse(body.at(0).at("value").get<std::string>()), cursor)
+              .is_null())
+        continue;
+    }
+    if (!row.at("origin").is_null())
+      row["origin"] = Json::parse(row.at("origin").get<std::string>());
+    row["replaceBody"] = true;
+    row["live"] = true;
+    return row;
+  }
+  if (rows.size() < 128)
+    cursor = 0;
+  return nullptr;
+}
+
+int64_t Store::replace_history_body(const Json &candidate, const Json &origin, const Json &entry) {
+  const std::string session = candidate.at("session");
+  const int64_t seq = candidate.at("seq");
+  run("BEGIN IMMEDIATE");
+  try {
+    const auto state = get(session);
+    const bool live = candidate.value("live", false);
+    if (state.value("running", false) != live || state.value("external", false) ||
+        (state.value("mode", "") != "web" && state.value("mode", "") != "cli"))
+      throw Error("CONTENT_UNAVAILABLE", "History producer changed during source read");
+    const auto rows = query("SELECT value FROM history WHERE seq=? AND session=? AND revision=? "
+                            "AND recovery IS NULL",
+                            {seq, session, candidate.at("revision")});
+    if (rows.empty())
+      throw Error("CONTENT_UNAVAILABLE", "History changed during source read");
+    const auto event = Json::parse(rows.at(0).at("value").get<std::string>());
+    const auto descriptor = history_cache_descriptor(event, seq);
+    const auto usage = [&]() {
+      return query("SELECT bytes FROM transport2_history_budget WHERE scope=?", {session})
+          .at(0)
+          .at("bytes")
+          .get<int64_t>();
+    };
+    // Do not let optional proof registration run unrelated retention work
+    // inside this replacement or count unrelated refunds as savings.
+    struct RestoreCleanup {
+      bool &flag;
+      bool previous;
+      ~RestoreCleanup() { flag = previous; }
+    } restore{cleaning_, cleaning_};
+    cleaning_ = true;
+    const auto before = usage();
+    // Keep the normal output window fully charged but invisible to the
+    // consume triggers during this transaction. Control and queue slots
+    // have independent keys. Rollback restores the key and body together.
+    if (!live && !query("SELECT 1 FROM transport2_history_entries WHERE session=? AND key GLOB "
+                        "'reservation:*' LIMIT 1",
+                        {session})
+                      .empty())
+      throw Error("BACKPRESSURE", "Idle history acquired a reservation");
+    const auto window = "reservation:" + session;
+    const auto parked = "source-window:" + session;
+    run("UPDATE transport2_history_entries SET key=? WHERE key=? AND session=?",
+        {parked, window, session});
+    const auto proof = register_source(session, seq, origin, entry, candidate, true);
+    if (!descriptor.is_null()) {
+      const auto recovery =
+          query("SELECT recovery FROM history WHERE seq=?", {seq}).at(0).at("recovery");
+      run("UPDATE history SET value=?,recovery=NULL WHERE seq=?", {descriptor.dump(), seq});
+      run("UPDATE history SET recovery=? WHERE seq=?", {recovery, seq});
+    } else if (!event.contains("contentSeq"))
+      throw Error("CONTENT_UNAVAILABLE", "No removable history body");
+    run("DELETE FROM chunks WHERE seq=?", {seq});
+    run("UPDATE transport2_history_entries SET key=? WHERE key=? AND session=?",
+        {window, parked, session});
+    const auto savings = before - usage();
+    if (savings <= 0 || history_reference(session, seq) != proof.at("reference") ||
+        !history_text_matches(history_source_recover(session, seq, origin, entry),
+                              proof.at("reference")))
+      throw Error("CONTENT_UNAVAILABLE",
+                  "Source replacement did not preserve a smaller verified record");
+    run("COMMIT");
+    return savings;
+  } catch (...) {
+    run("ROLLBACK");
+    throw;
+  }
+}
 Json Store::history_source_candidate() {
   // Scan a bounded slice of primary-key order, including ineligible rows. The
   // cursor is only a scheduling hint: restarting or wrapping cannot lose proof.
@@ -270,6 +396,12 @@ Json Store::history_source_candidate() {
             "json_extract(h.value,'$.data.turnId') AS turnId,"
             "COALESCE(json_extract(h.value,'$.data.itemId'),json_extract(h.value,'$.data.item.id'))"
             " AS itemId,EXISTS(SELECT 1 FROM chunks WHERE seq=h.seq) AS cached_chunks,"
+            "h.seq>0 AND h.recovery IS NULL AND json_extract(s.value,'$.mode') IN ('web','cli') "
+            "AND COALESCE(json_extract(s.value,'$.external'),0)=0 "
+            "AND json_extract(h.value,'$.type') IN ('item/agentMessage/delta',"
+            "'item/commandExecution/outputDelta','item/completed') "
+            "AND COALESCE((SELECT bytes FROM bodies WHERE seq=h.seq),length(CAST(h.value AS "
+            "BLOB)))>=4096 AS replaceBody,"
             "COALESCE(json_extract(s.value,'$.running'),0)=0 "
             "AND COALESCE((SELECT bytes FROM bodies WHERE seq=h.seq),length(CAST(h.value AS "
             "BLOB)))<=1048576 "
@@ -304,6 +436,7 @@ Json Store::history_source_candidate() {
               .is_null())
         continue;
     }
+    row["replaceBody"] = row.at("replaceBody") == 1;
     row.erase("cached_chunks");
     row.erase("eligible");
     if (!row.at("origin").is_null())

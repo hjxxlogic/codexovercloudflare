@@ -50,8 +50,12 @@ Json history_cache_descriptor(Json event, int64_t seq) {
     data["item"]["aggregatedOutput"] = "";
   else if (data.contains("item") && data.at("item").is_object()) {
     auto &item = data.at("item");
-    if (item.value("type", "") == "fileChange" && item.contains("changes") &&
-        item.at("changes").is_array()) {
+    if (original_size > 16384 && event.value("type", "") == "item/completed" &&
+        item.value("type", "") == "agentMessage" && item.contains("text") &&
+        item.at("text").is_string())
+      item["text"] = "";
+    else if (item.value("type", "") == "fileChange" && item.contains("changes") &&
+             item.at("changes").is_array()) {
       for (auto &change : item.at("changes"))
         if (change.is_object() && change.contains("diff") && change.at("diff").is_string())
           change["diff"] = ""; // Keep paths, kinds and count for the existing UI.

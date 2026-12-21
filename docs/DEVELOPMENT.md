@@ -6,6 +6,8 @@
 
 ## 本地单账号验证
 
+历史回源集成测试使用 `npx tsx tests/native-history-recovery.ts --retention`，也可分别运行 `--inline`、`--file`、`--file-started`。设置 `COC_TEST_BUILD_DIR` 可指定包含 Agent 和 coc-history-source-tests 的构建目录，默认使用 build。
+
 仅在明确要求跳过 GitHub Actions 时，可使用 `scripts/deploy-agent.py --local-build --local-user USER --binary /absolute/path/to/coc-agent --apply` 给本机单个账号安装本地构建。需要非交互 sudo，保留空闲检查、备份及回滚。该构建未经 CI 验证，不用于正式发布。
 
 ## 同机多用户升级
