@@ -4,7 +4,10 @@ import { mkdirSync } from 'node:fs';
 const artifacts = process.env.COC_ARTIFACT_DIR || '.local/tool-presentation';
 mkdirSync(artifacts, { recursive: true });
 const server = await createServer({
-  server: { host: '127.0.0.1', port: 0 },
+  // Custom middleware serves the HTML, so Vite cannot discover this entry
+  // through an index page. Keep optimizer reloads out of the live assertions.
+  optimizeDeps: { entries: ['tests/helpers/tool-presentation-fixture.tsx'] },
+  server: { host: '127.0.0.1', port: 0, hmr: false },
   appType: 'custom',
 });
 server.middlewares.use((req, res, next) => {

@@ -1,5 +1,7 @@
 # 测试说明
 
+工具展示浏览器测试显式指定 Vite 依赖扫描入口并关闭测试页热更新，防止依赖优化重载打断交互断言。
+
 ## 活动任务历史回收
 
 `native-history-budget` 的 `active_journal_cleanup` 在 128 KiB 测试预算中制造 4 KiB 缺口，验证重新预留、历史快照、继续追加、终止预留和真实超限拒绝。`tests/deploy-agent-recovery.py` 检查配置备份权限、原文恢复、已有更大预算与其它字段保留。
