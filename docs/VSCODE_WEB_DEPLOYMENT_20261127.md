@@ -53,3 +53,9 @@ ubuntu 和 x0–x9 的 11 个运行中 Agent 均核对为上述提交的 0.6.27�
 ### IDE 能力刷新修复
 
 生产 Worker 从提交 `62914ed97ce7a74fde58600f5ef52e5736596fb7` 本地发布，按要求跳过 Actions。Cloudflare 版本 `b247906b-7415-47d4-9430-6324fe8bb005`，Worker 模块 `sha256:279ec19a8c84ddfa83531dc761a30f08f5393eb7b02544e60d016c13e3783b10`，主站健康检查和公开资源校验通过。495 项 Vitest 通过，包括旧连接恢复及真正不支持 IDE 转发的 Agent。使用 ubuntu、x0–x9 各自凭据查询生产 Relay，11 个在线连接均返回 `vscodeWeb=true`、`ideRelay=true`。本次生产复核覆盖启动时的能力判断，未使用个人浏览器会话。
+
+### 2026-11-29 旧公网域名退役
+
+从生产 Worker 解绑 `ubuntu.ide.xlogic.cc` 和 `x0.ide.xlogic.cc` 至 `x9.ide.xlogic.cc` 共 11 个自定义域名。Cloudflare 同步移除了对应的 11 条 AAAA 记录。复查时该后缀下的 Worker 自定义域名、路由和 DNS 记录均为空，Google Public DNS 对这 11 个域名的 A 和 AAAA 查询均返回 `NXDOMAIN`。
+
+清理前后，`r.xlogic.cc/downloads/` 均返回 HTTP 200，匿名访问 `r.xlogic.cc/ide/ubuntu/` 均返回 HTTP 302 并跳转到 Cloudflare Access 登录页。生产 Worker 的 `IDE_RELAY` 绑定通过回读验证。本次线上复核覆盖入口与登录跳转，工作台未使用个人身份重新验收。清理前的配置快照保存在本机忽略目录 `.local/vscode-web-verification/`。

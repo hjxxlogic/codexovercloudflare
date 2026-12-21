@@ -23,3 +23,9 @@ Agent 制品内二进制 SHA-256 为 `924d4fb093e7200477ee390abc1711ba2be37dde69
 | `coc-0.6.32-linux-x86_64-ubuntu20.04.tar.gz` | `75890d6a276eacba7ddc07ebfdc3f6078edfab39a14049c07edf3746d1e76494` |
 | `coc-0.6.32-windows-x64.zip`                 | `0bc9ff6bb48bf2dd662d93a41d77fbf530e4a7800fc257edf4f471e4e0cffd6d` |
 | `codex-over-cloudflare-0.6.32-source.tar.gz` | `68abf2d7e867c13466520aa6fe1ddc4dee5b1149cd04a4543f16f8287f2d8c4c` |
+
+## 本机切换至 0.6.32 musl 静态包
+
+- 本机 Ubuntu 24.04 上的 `ubuntu` 和 `x0`–`x9` 共 11 个用户级 `coc-agent.service` 从动态版 0.6.27 切换到 musl 静态版 0.6.32。`x0`–`x9` 已安装的 10 个 `coc-client` 同步换为同一发行包中的静态版。
+- 线上 musl 包与提交 `6aa3cfd0c40f14a7a82a99410c4c4191489cbdd5` 的 CI 制品内包 SHA-256 一致。已安装 Agent 的 SHA-256 为 `924d4fb093e7200477ee390abc1711ba2be37dde69b5c6f889cbdd07d2f75ade`，CLI 为 `4891e778ea7b076e5637eea122f059603b38d154946e1e2336c324b06d13e4ad`。[GitHub Actions](https://github.com/hjxxlogic/codexovercloudflare/actions/runs/46606809626)
+- 每个 Agent 在确认空闲后备份并重启，均通过 120 秒服务检查并重连 `r.xlogic.cc`。最终在 22:15 CST 逐一核对运行中的 Agent 与磁盘上的 CLI 的版本、提交、SHA-256 和 ELF 静态链接属性。旧二进制备份在各自安装目录，机器本地证据见 `.local/musl-0.6.32-20261201/verification.json`。此次验证覆盖服务连接和二进制身份，未提交模型任务。
