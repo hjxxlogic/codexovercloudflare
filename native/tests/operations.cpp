@@ -403,6 +403,11 @@ void reservations() {
   check(journal.operation_budget() == full,
         "Completing an unconfirmed result does not free its slot");
   journal.operation_ack(first, "create", Json::object());
+  // The next automatic sweep can retire the ack and rotate the admission
+  // generation between identity() and operation_begin() on slower runners.
+  const auto stale = identity(journal, "before-cleanup", 'e');
+  journal.retention_cleanup(now());
+  rejects([&] { journal.operation_begin(stale, "create", Json::object()); }, "REQUEST_EXPIRED");
   check(journal.operation_begin(identity(journal, "freed", 'e'), "create", Json::object())
                 .at("state") == "new",
         "Durable client confirmation permits a new reservation");
