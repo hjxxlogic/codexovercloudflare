@@ -206,3 +206,7 @@ python3 scripts/deploy-cloud.py --commit SOURCE_COMMIT --run-id ACTIONS_RUN_ID \
 ```
 
 主机列表显示实际运行的 Agent 版本。通知成功只代表目标版本已广播，各主机仍按自动更新配置、在线状态与空闲条件安装；不把通知提交当作全部安装完成。
+
+### 同版本下载包更新
+
+在 scripts/deploy-downloads.py 的 --deployment 和 --run-id 参数之外，使用 --replace-native-commit 指定线上下载清单的完整旧提交。脚本检查同版本、同协议、提交祖先关系、云端源码和线上静态文件，备份旧包，默认只预演。确认后加 --apply 通过 Wrangler versions 发布并回读。

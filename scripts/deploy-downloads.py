@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,37 @@ def check_native_inputs(package_commit, worker_commit):
         raise RuntimeError('CI native inputs differ from the live source: ' + ', '.join(relevant))
 
 
+def check_replacement(commit, prior, current, expected):
+    """A same-version native rebuild must preserve the live cloud contract."""
+    cloud.validate_web_source(prior, 'production')
+    source = prior['sourceIdentity']
+    if (not re.fullmatch('[0-9a-f]{40}', expected) or current['commit'] != expected
+            or commit == expected or current['protocol'] != source['protocol']
+            or current['version'] != source['version']):
+        raise RuntimeError('Unexpected current download identity')
+    check_native_inputs(commit, 'HEAD')
+    for base in {expected, source['commit']}:
+        subprocess.run(['git', 'merge-base', '--is-ancestor', base, commit], cwd=ROOT, check=True)
+    subprocess.run(['git', 'diff', '--quiet', source['commit'], commit, '--',
+                    'apps', 'packages', 'config', 'wrangler.jsonc', 'package.json',
+                    'package-lock.json'], cwd=ROOT, check=True)
+
+
+def verify_site(base, site, include_downloads=False):
+    def check(path):
+        relative = path.relative_to(site).as_posix()
+        route = relative.removesuffix('index.html') if path.name == 'index.html' else relative
+        if relative == 'diagram.html':
+            route = 'diagram?verify=.html'
+        if agent.curl(base + '/' + route) != path.read_bytes():
+            raise RuntimeError('Live site differs from snapshot: ' + relative)
+        return relative
+    paths = [p for p in site.rglob('*') if p.is_file() and p.name != '_headers'
+             and (include_downloads or p.relative_to(site).parts[0] != 'downloads')]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        return len(list(pool.map(check, paths)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--deployment', type=pathlib.Path, required=True,
@@ -38,8 +70,11 @@ def main():
                         help='Explicitly skip Actions and publish local static Linux packages, preserving Windows')
     parser.add_argument('--repository', default='hjxxlogic/codexovercloudflare')
     parser.add_argument('--gh-proxy', action='store_true', help='Accelerate public artifacts via gh-proxy.org; never send credentials')
+    parser.add_argument('--replace-native-commit', help='Replace a verified same-version native build at this exact live commit')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
+    if args.replace_native_commit and not args.run_id:
+        parser.error('--replace-native-commit requires --run-id')
     if args.gh_proxy and args.local_build_dir:
         parser.error('--gh-proxy requires --run-id')
     if args.gh_proxy:
@@ -65,7 +100,12 @@ def main():
         agent.check_run(run, run['head_sha'])
         jobs = agent.api(args.repository, 'runs/' + str(args.run_id) + '/jobs?per_page=100')['jobs']
         agent.check_jobs(jobs)
-        check_native_inputs(run['head_sha'], prior['sourceIdentity']['commit'])
+        if args.replace_native_commit:
+            cloud.validate_web_source(prior, 'production')
+            current = json.loads(agent.curl(prior['target'] + '/downloads/index.json'))
+            check_replacement(run['head_sha'], prior, current, args.replace_native_commit)
+        else:
+            check_native_inputs(run['head_sha'], prior['sourceIdentity']['commit'])
         output_name = str(args.run_id)
     original = args.deployment.resolve().parent
     config = json.loads((original / 'deploy.json').read_text())
@@ -120,6 +160,23 @@ def main():
             identity = identity or manifest
             bundles[platform] = (archive, digest)
             selected.append({'name': platform, 'id': artifact['id'], 'digest': digest})
+        if args.replace_native_commit:
+            if identity['version'] != current['version'] or identity['protocol'] != current['protocol']:
+                raise RuntimeError('Rebuild requires the same version and protocol')
+            cache = output / 'previous-downloads'
+            cache.mkdir(exist_ok=True)
+            previous = cloud.preserve_downloads(prior['target'], output / 'site', cache)
+            if previous != current:
+                raise RuntimeError('Download manifest changed during preparation')
+            target = output / 'site/downloads'
+            for name in ('index.json', 'SHA256SUMS', 'index.html'):
+                shutil.copyfile(target / name, cache / name)
+            # Only retire verified files in the private staging copy.
+            for name in previous['files']:
+                (target / name).unlink()
+            guide = subprocess.check_output(['git', 'show', run['head_sha'] + ':docs/USER_GUIDE.md'], cwd=ROOT)
+            (target / 'USER_GUIDE.md').write_bytes(guide)
+            verify_site(prior['target'], output / 'site')
         manifest = cloud.publish_downloads(bundles, identity, output / 'site')
     config['main'] = str(output / 'worker/index.js')
     config['assets']['directory'] = str(output / 'site')
@@ -129,7 +186,8 @@ def main():
     evidence = {'run': run['html_url'] if run else None, 'jobs': jobs, 'artifacts': selected,
                 'sourceIdentity': prior['sourceIdentity'], 'preservedWorker': before,
                 'nativeIdentity': {k: identity[k] for k in ('version', 'commit', 'sourceDigest', 'protocol')},
-                'nativeCiVerified': not args.local_build_dir, 'nativeInputsMatch': not args.local_build_dir,
+                'nativeCiVerified': not args.local_build_dir, 'nativeInputsMatch': not args.local_build_dir and not args.replace_native_commit,
+                'replacedNativeCommit': args.replace_native_commit,
                 'localBuild': bool(args.local_build_dir), 'ciVerified': not args.local_build_dir, 'ghProxy': args.gh_proxy,
                 'deploymentToolCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 'target': prior['target'], 'applied': False, 'verification': 'pending'}
@@ -138,6 +196,34 @@ def main():
     print('Prepared native downloads from ' + identity['commit'] +
           (' (local Linux; Actions skipped; Windows preserved)' if args.local_build_dir else ' (CI verified)'), flush=True)
     if not args.apply:
+        return
+    if args.replace_native_commit:
+        if json.loads(agent.curl(prior['target'] + '/downloads/index.json')) != current:
+            raise RuntimeError('Concurrent download publication detected')
+        # Version deployment leaves DNS, routes and scheduled triggers alone.
+        wrangler = ['node', str(ROOT / 'node_modules/wrangler/bin/wrangler.js'), 'versions']
+        message = 'Native downloads ' + identity['commit']
+        upload = subprocess.check_output([*wrangler, 'upload', '--config', str(config_path),
+                                          '--no-bundle', '--keep-vars', '--message', message],
+                                         cwd=ROOT, text=True)
+        (output / 'wrangler.log').write_text(upload)
+        match = re.search(r'(?:Worker|Current) Version ID:\s*([a-f0-9-]{36})', upload)
+        if not match:
+            raise RuntimeError('Cannot identify uploaded Worker version')
+        evidence['workerVersion'] = match[1]
+        evidence_path.write_text(json.dumps(evidence, indent=2) + '\n')
+        subprocess.run([*wrangler, 'deploy', match[1] + '@100%', '--config', str(config_path),
+                        '--yes', '--message', message], cwd=ROOT, check=True)
+        evidence['applied'] = True
+        evidence_path.write_text(json.dumps(evidence, indent=2) + '\n')
+        if cloud.verify_existing_worker(config, output / 'worker') != before:
+            raise RuntimeError('Worker modules changed')
+        evidence['verifiedFiles'] = verify_site(prior['target'], output / 'site', True)
+        if not json.loads(agent.curl(prior['target'] + '/api/v1/healthz'))['ok']:
+            raise RuntimeError('Worker health check failed')
+        evidence['verification'] = 'passed'
+        evidence_path.write_text(json.dumps(evidence, indent=2) + '\n')
+        print('Verified published downloads and preserved site', evidence['verifiedFiles'])
         return
     config_path = cloud.config_with_live_ide_domains(config, config_path)
     result = subprocess.run(['node', str(ROOT / 'node_modules/wrangler/bin/wrangler.js'), 'deploy',

@@ -14,6 +14,19 @@ spec.loader.exec_module(downloads)
 
 
 class NativeInputsTests(unittest.TestCase):
+    def test_replacement_requires_expected_live_commit_and_protocol(self):
+        source = {'commit': 'a' * 40, 'version': '0.6.39', 'protocol': 1}
+        prior = {'sourceIdentity': source}
+        with patch.object(downloads.cloud, 'validate_web_source'), patch.object(
+                downloads, 'check_native_inputs'), patch.object(downloads.subprocess, 'run') as git:
+            for invalid in [dict(source, protocol=2), dict(source, commit='c' * 40),
+                            dict(source, version='0.6.38')]:
+                with self.assertRaisesRegex(RuntimeError, 'Unexpected current'):
+                    downloads.check_replacement('b' * 40, prior, invalid, source['commit'])
+            git.assert_not_called()
+            downloads.check_replacement('b' * 40, prior, source, source['commit'])
+            self.assertIn('diff', git.call_args.args[0])
+
     def test_allows_cloud_and_operator_tool_changes(self):
         with patch.object(downloads.subprocess, 'check_output', return_value='apps/relay/src/migration.ts\ndocs/USER_GUIDE.md\nscripts/deploy-agent.py\n'):
             downloads.check_native_inputs('ci', 'live')
