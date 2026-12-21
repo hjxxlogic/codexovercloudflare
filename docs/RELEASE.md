@@ -210,3 +210,19 @@ python3 scripts/deploy-cloud.py --commit SOURCE_COMMIT --run-id ACTIONS_RUN_ID \
 ### 同版本下载包更新
 
 在 scripts/deploy-downloads.py 的 --deployment 和 --run-id 参数之外，使用 --replace-native-commit 指定线上下载清单的完整旧提交。脚本检查同版本、同协议、提交祖先关系、云端源码和线上静态文件，备份旧包，默认只预演。确认后加 --apply 通过 Wrangler versions 发布并回读。
+
+### 2026-12-21 r.xlogic.cc 下载区更新
+
+[下载区](https://r.xlogic.cc/downloads/) 的 0.6.39 从 `42cef8f845ecbdbfa44528ca7f3ef461f506a320` 更新至 `6bdaad5bf38b1bc59ee95c30fe434efce333e25a`，包含 Codex 回源存储改动。沿用 [Actions 50734524657](https://github.com/hjxxlogic/codexovercloudflare/actions/runs/50734524657) 的制品，回归、消毒器及四个平台构建均成功。未重跑完整 CI，未发布 GitHub Release。相同版本号需手动下载更新。
+
+发布工具 `872ca0f07a0152d9bbf9646f198f68f668de09a4` 通过 4 项下载脚本测试。Cloudflare 版本 `f6df0eb6-7e03-4a49-9613-00279bfd6239` 承载 100% 流量。Worker 模块校验未变，健康检查通过，线上回读 96 个文件与预期一致。旧包及清单备份在本机忽略目录 `.local/deploy-downloads/50734524657/previous-downloads/`。
+
+下载文件 SHA-256
+
+```text
+a4acbf6da3f1f1d1be6cbf352f7724fe5a0a007014e2566bcfb7b427f9355fa0  coc-0.6.39-linux-x86_64-debian12.tar.gz
+0e2ec93f9ab3575209d9ec5df1c0a3dedd76fc15d24dc96aac823b7d0549ed21  coc-0.6.39-linux-x86_64-musl.tar.gz
+d398741c10afedba698d7d0b6293fe5217582289534ae83631b48061b3577f3e  coc-0.6.39-linux-x86_64-ubuntu20.04.tar.gz
+28218aaf07057a35d50bdff1d6090fa016040719700899efef880e3da78621f9  coc-0.6.39-windows-x64.zip
+79057c9bcb5bacb97a234e6ea44fdef200588c07dfead9c11b284034ad04bcf1  codex-over-cloudflare-0.6.39-source.tar.gz
+```
