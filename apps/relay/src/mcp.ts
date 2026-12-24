@@ -177,6 +177,9 @@ export async function mcpRoute(
       const host = idSchema.parse(form.get('host')),
         auth = await authenticate(req, env, host);
       const approved = await oauth.approveConsent(req, handle);
+      const clientName = (
+        (await oauth.describeConsent(approved.request)).clientName || 'MCP'
+      ).slice(0, 100);
       const grant =
         form.get('mode') === 'ask'
           ? await collaboration(env, auth, '/manage', {
@@ -186,10 +189,7 @@ export async function mcpRoute(
                 revision: '',
                 ask: true,
                 projects: {},
-                name: (
-                  (await oauth.describeConsent(approved.request)).clientName ||
-                  'MCP'
-                ).slice(0, 100),
+                name: clientName,
               },
             })
           : await collaboration(env, auth, '/grant', {
@@ -203,6 +203,7 @@ export async function mcpRoute(
         props: {
           id: grant.id,
           generation: grant.generation,
+          clientName,
           parent: auth.hash,
           host,
         },
@@ -320,6 +321,7 @@ export async function mcpRoute(
       );
     const data = await collaboration(env, auth, '/tool', {
       delegation,
+      clientId: valid.clientId,
       name,
       args,
     });

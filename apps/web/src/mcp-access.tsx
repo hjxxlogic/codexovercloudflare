@@ -10,17 +10,42 @@ async function readAccess(path: string, signal?: AbortSignal): Promise<Row[]> {
   return rows;
 }
 
+export type McpProject = { id: string; name: string; path?: string };
+export function ProjectIdentity({
+  projects,
+  id,
+}: {
+  projects: McpProject[];
+  id: string;
+}) {
+  const project = projects.find((p) => p.id === id);
+  return (
+    <div className="mcp-info">
+      <strong>{project?.name ?? '当前项目列表中未找到'}</strong>
+      <div>
+        项目 ID <code>{id}</code>
+      </div>
+      {project?.path && (
+        <div>
+          路径 <code>{project.path}</code>
+        </div>
+      )}
+    </div>
+  );
+}
 export function McpAccess({
   host,
   request,
   manage = false,
   projects = [],
   onApproved,
+  onOpen,
 }: {
   host: string;
   request?: string;
   manage?: boolean;
-  projects?: { id: string; name: string }[];
+  projects?: McpProject[];
+  onOpen?: () => void;
   onApproved?: () => void;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -82,6 +107,8 @@ export function McpAccess({
     request ? row.id === request : manage || row.state === 'pending',
   );
   if (!visible.length && !request && !message) return null;
+  if (onOpen)
+    return <button onClick={onOpen}>MCP 访问请求（{visible.length}）</button>;
   return (
     <section className="mcp-access" aria-label="MCP 访问请求">
       <h3>MCP 访问请求</h3>
@@ -89,11 +116,14 @@ export function McpAccess({
         <fieldset key={row.id} disabled={busy}>
           <legend>{row.name}</legend>
           <p>{projectNotice}</p>
-          {row.projectId && (
-            <p>
-              项目 {projects.find((p) => p.id === row.projectId)?.name}{' '}
-              <code>{row.projectId}</code>
-            </p>
+          <div>
+            协作者 ID <code>{row.grantId}</code>
+          </div>
+          {(row.projectId || choices[row.id]) && (
+            <ProjectIdentity
+              projects={projects}
+              id={row.projectId || choices[row.id]}
+            />
           )}
           {!row.projectId && (
             <label>

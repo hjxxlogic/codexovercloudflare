@@ -51,7 +51,12 @@ it('lets a legacy OAuth grant recover without silently broadening its access', a
     return (await resp.json()) as any;
   };
   const tool = (name: string, args = {}) =>
-    call('/tool', { name, args, delegation: { id: 'old', generation: 'gen' } });
+    call('/tool', {
+      name,
+      args,
+      clientId: 'client-1',
+      delegation: { id: 'old', generation: 'gen', clientName: 'Devin' },
+    });
   expect((await tool('list_sessions', { projectId: 'p' })).error.code).toBe(
     'FORBIDDEN',
   );
@@ -61,10 +66,29 @@ it('lets a legacy OAuth grant recover without silently broadening its access', a
   });
   const [editable] = await call('/manage', {});
   expect(editable.projects).toEqual({});
+  expect(editable.revision).toBe('rev');
+  expect(editable.lastCall).toEqual({
+    at: expect.any(Number),
+    tool: 'list_projects',
+    clientId: 'client-1',
+    clientName: 'Devin',
+  });
+  await call('/tool', {
+    name: 'list_sessions',
+    clientId: 'wrong',
+    delegation: { id: 'old', generation: 'revoked' },
+  });
+  expect(await call('/manage', {})).toEqual([editable]);
   const saved = await call('/manage', {
-    input: { ...editable, operation: 'save', projects: { p: true } },
+    input: {
+      ...editable,
+      lastCall: { tool: 'spoofed' },
+      operation: 'save',
+      projects: { p: true },
+    },
   });
   expect(saved.generation).toBe('gen');
+  expect(saved.lastCall).toEqual(editable.lastCall);
   const stale = await call('/manage', {
     input: { ...legacy, operation: 'save', revision: saved.revision },
   });

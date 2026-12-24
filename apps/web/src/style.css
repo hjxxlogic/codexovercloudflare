@@ -1689,15 +1689,53 @@ progress {
 .mcp-grants {
   margin: 0.4rem 0;
 }
-.mcp-grants summary {
-  cursor: pointer;
+.mcp-settings {
+  margin-top: 1rem;
+}
+.mcp-settings h2 {
+  margin-top: 0;
+}
+.mcp-settings,
+.mcp-consent,
+.mcp-access {
+  overflow-wrap: anywhere;
+}
+.mcp-info,
+.mcp-project {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+}
+.mcp-project {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem;
+}
+.mcp-project button {
+  justify-self: start;
+}
+.mcp-info small {
+  color: var(--muted);
+}
+.mcp-access fieldset,
+.mcp-grants fieldset {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mcp-access select,
+.mcp-grants select,
+.mcp-grants input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.35rem;
 }
 .mcp-grants fieldset {
   display: grid;
   gap: 0.5rem;
   min-width: 0;
-  max-height: 60vh;
-  overflow: auto;
+  padding: 0;
+  border: 0;
 }
 .mcp-grants label,
 .mcp-grants code {
@@ -1712,4 +1750,36 @@ progress {
   max-width: 40rem;
   margin: 3rem auto;
   padding: 1rem;
+}
+.mcp-settings {
+  scroll-margin-top: 5rem;
+}
+.mcp-grants label:has(input[type='checkbox']) {
+  flex-direction: row;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mcp-grants label input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  margin: 0;
+}
+.mcp-grants fieldset > .mcp-info {
+  border-inline-start: 3px solid var(--border);
+  padding: 0.4rem 0.75rem;
+  font-size: 0.9rem;
+}
+.mcp-grants fieldset > p {
+  margin: 0.5rem 0;
+}
+.mcp-project {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+@media (max-width: 540px) {
+  .mcp-project {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

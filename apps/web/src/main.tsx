@@ -3343,7 +3343,6 @@ function App({
             key={host}
             host={host}
             projects={catalogHost === host ? projects : []}
-            current={selected}
           />
         )}
       </main>
@@ -3529,12 +3528,19 @@ function App({
               }
             >
               <aside className="session-sidebar unified-session-list">
-                {host && online && (
-                  <Collaborators
+                {host && online && !menuOpen && (
+                  <McpAccess
                     key={host}
                     host={host}
-                    projects={projects}
-                    current={selected}
+                    onOpen={() => {
+                      setMenuOpen(true);
+                      setNavigationOpen(false);
+                      requestAnimationFrame(() =>
+                        menu.current
+                          ?.querySelector('.mcp-settings')
+                          ?.scrollIntoView(),
+                      );
+                    }}
                   />
                 )}
                 <button
@@ -3804,6 +3810,23 @@ function App({
           </div>
           <div ref={setAppearanceTarget} />
         </div>
+        {menuOpen && mode === 'cw' && logged && host && (
+          <section
+            className="settings-card mcp-settings"
+            aria-label="MCP 协作者"
+          >
+            <h2>MCP 协作者</h2>
+            <p>
+              主机 {hosts.find((h) => h.id === host)?.name} ·{' '}
+              <code>{host}</code>
+            </p>
+            <Collaborators
+              key={host}
+              host={host}
+              projects={catalogHost === host ? projects : []}
+            />
+          </section>
+        )}
         <div className="settings-account">
           {mode === 'cw' && emailIdentity.email && (
             <IconButton

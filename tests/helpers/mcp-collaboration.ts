@@ -60,6 +60,7 @@ export async function checkCollaboration(
     await consent.getByRole('button', { name: '连接并在访问时询问' }).click();
   else {
     await consent.getByLabel('名称', { exact: true }).fill('测试协作者');
+    await consent.getByLabel('编辑项目').selectOption('project');
     await consent.getByLabel('允许访问此项目').check();
     await consent.getByRole('button', { name: '保存权限' }).click();
     await consent.getByRole('button', { name: '允许此客户端访问' }).click();

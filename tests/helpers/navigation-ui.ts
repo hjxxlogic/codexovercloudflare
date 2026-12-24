@@ -681,7 +681,53 @@ export async function navigationUI(
     'data-retained',
     'yes',
   );
+  const mcpHeaders = { 'X-CoC-Demand': '1', 'X-CoC-Delivery': '2' };
+  await page.route('**/api/v1/hosts/sample/collaborators', (route) =>
+    route.fulfill({
+      headers: mcpHeaders,
+      json: [
+        {
+          id: 'grant-a',
+          name: 'Devin',
+          revision: '1',
+          projects: { project: true },
+          lastCall: {
+            at: 1700000000000,
+            tool: 'read_file',
+            clientId: 'client-abc',
+            clientName: 'Devin',
+          },
+        },
+        { id: 'grant-b', name: 'devin', revision: '2', projects: {} },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/hosts/sample/mcp-access', (route) =>
+    route.fulfill({ headers: mcpHeaders, json: [] }),
+  );
+  await expect(page.locator('.session-sidebar .mcp-grants')).toHaveCount(0);
   await openSettings();
+  const mcp = page.locator('.unified-settings .mcp-settings');
+  await expect(mcp).toContainText('client-abc');
+  await expect(mcp.locator('.mcp-project')).toContainText('/workspace/example');
+  await expect(mcp.locator('.mcp-project')).toContainText('项目 ID project');
+  const editor = mcp.getByLabel('编辑项目');
+  await expect(editor).toHaveValue('');
+  await expect(editor.locator('option[value="other-project"]')).toContainText(
+    '（other-project）',
+  );
+  await editor.selectOption('other-project');
+  await expect(mcp).toContainText('/workspace/other');
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: originalViewport.width, height: 1600 });
+  await mcp.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await mcp.screenshot({ path: join(artifacts, 'mcp-settings.png') });
+  await page.setViewportSize(originalViewport);
+  await mcp
+    .getByRole('combobox', { name: '协作者', exact: true })
+    .selectOption('grant-b');
+  await expect(editor).toHaveValue('');
+  await expect(mcp).toContainText('暂无记录');
   await expect(
     page.getByRole('heading', { name: '外观', exact: true }),
   ).toBeVisible();

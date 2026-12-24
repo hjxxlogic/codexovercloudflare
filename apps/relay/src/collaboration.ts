@@ -27,7 +27,15 @@ const grantSchema = z.object({
   ask: z.boolean().default(false),
   projects: z.record(idSchema, z.literal(true)),
 });
-type Grant = z.infer<typeof grantSchema> & { generation: string };
+type Grant = z.infer<typeof grantSchema> & {
+  generation: string;
+  lastCall?: {
+    at: number;
+    tool: string;
+    clientId: string;
+    clientName?: string;
+  };
+};
 // Legacy objects described partial session rights and cannot authorize code execution.
 function normalizeGrant(g: Grant): Grant {
   return {
@@ -98,6 +106,7 @@ export class CollaborationDO extends DurableObject<Env> {
         throw new AppError('INVALID_REQUEST', 'Unknown grant operation');
       const grant = {
         ...input,
+        ...(old?.lastCall && { lastCall: old.lastCall }),
         generation: old?.generation || crypto.randomUUID(),
         revision: crypto.randomUUID(),
       };
@@ -159,6 +168,26 @@ export class CollaborationDO extends DurableObject<Env> {
       (!grant || grant.generation !== d.delegation.generation)
     )
       denied();
+    // Only authenticated tool calls contribute activity, including failed attempts.
+    // Save at most once per minute for repeated calls with the same client/tool.
+    if (path === '/tool' && grant && d.clientId) {
+      const previous = grant.lastCall;
+      const at = Date.now();
+      if (
+        !previous ||
+        previous.clientId !== d.clientId ||
+        previous.tool !== name ||
+        at - previous.at >= 60000
+      ) {
+        grant.lastCall = {
+          at,
+          tool: name,
+          clientId: d.clientId,
+          clientName: d.delegation.clientName,
+        };
+        await store.put(key(grant.id), grant);
+      }
+    }
     const ask = async (project?: string) => {
       if (!grant?.ask) return denied();
       const requests = await AccessRequests.load(store, grant.generation);
