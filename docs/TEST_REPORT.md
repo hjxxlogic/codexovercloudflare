@@ -1,5 +1,9 @@
 # 测试说明
 
+## MCP 二进制传输
+
+本地 Linux 的 `native-uploads` 读取 1 GiB 稀疏文件最后一字节，拒绝再多一字节的文件，验证四笔满额上传预留。`./build/coc-upload-tests --large` 在 512 MiB 处重放 begin 并查询偏移，完成 1 GiB 原生上传、SHA-256 校验和逐块读回。Chromium 使用 24 MiB Blob 检查 IndexedDB 重启恢复和摘要。`npm run test:opaque` 通过真实 Worker、Agent 和 Python 传输脚本往返校验 21 MiB 加 1 字节随机数据，并检查非对齐断点、偏移冲突、链接方向、完成失效和撤销授权。此处未进行 1 GiB 完整网络传输或生产部署。
+
 `npm run test:ui:navigation` 检查设置中的 MCP 协作者、授权项目 ID 和路径、切换协作者后重置项目选择。 `tests/mcp-project-access.test.ts` 检查最近调用记录、失效授权隔离和权限保存时忽略客户端传入的活动数据。
 
 `native-operations` 在满额确认后显式触发压力清理，验证清理前取得的请求标识已过期，重新取得的标识可使用释放的容量。

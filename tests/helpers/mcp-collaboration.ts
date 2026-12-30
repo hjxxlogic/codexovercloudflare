@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -192,6 +196,124 @@ export async function checkCollaboration(
     );
     const write = { instance: catalog.instance, requestId: randomUUID() };
     const file = { projectId: 'project', path: 'mcp-test.txt' };
+    const binary = {
+      projectId: 'project',
+      path: 'transfer.bin',
+      action: 'url',
+    };
+    const { upload_url } = await tool('write_file', {
+      ...binary,
+      instance: catalog.instance,
+      requestId: randomUUID(),
+    });
+    const payload = randomBytes(150003);
+    const hash = createHash('sha256').update(payload).digest('hex');
+    const put = (start: number, end: number) =>
+      fetch(upload_url, {
+        method: 'PUT',
+        body: payload.subarray(start, end),
+        headers: {
+          'Content-Range':
+            'bytes ' + start + '-' + (end - 1) + '/' + payload.length,
+          'X-Content-SHA256': hash,
+        },
+      });
+    const firstPart = await put(0, 70001);
+    assert.equal(firstPart.status, 200, await firstPart.text());
+    assert.equal(
+      (await fetch(upload_url, { method: 'HEAD' })).headers.get(
+        'Upload-Offset',
+      ),
+      '70001',
+    );
+    assert.equal((await put(0, 70001)).status, 409);
+    const lastPart = await put(70001, payload.length);
+    assert.equal(lastPart.status, 200, await lastPart.text());
+    assert.equal((await fetch(upload_url, { method: 'HEAD' })).status, 410);
+    const { download_url } = await tool('read_file', binary);
+    assert.equal((await fetch(download_url, { method: 'PUT' })).status, 405);
+    const range = async (bytes: string) => {
+      const response = await fetch(download_url, {
+        headers: { Range: 'bytes=' + bytes },
+      });
+      assert.equal(response.status, 206);
+      return Buffer.from(await response.arrayBuffer());
+    };
+    assert.deepEqual(await range('-100'), payload.subarray(-100));
+    assert.equal(
+      (await fetch(download_url, { headers: { Range: 'bytes=9999999-' } }))
+        .status,
+      416,
+    );
+    assert.deepEqual(
+      Buffer.concat([await range('0-70000'), await range('70001-')]),
+      payload,
+    );
+    assert.equal((await fetch(download_url)).status, 410);
+    const empty = { ...binary, path: 'empty.bin' };
+    const zero = await tool('write_file', {
+      ...empty,
+      instance: catalog.instance,
+      requestId: randomUUID(),
+    });
+    assert.equal(
+      (await fetch(zero.upload_url, { method: 'PUT', body: Buffer.alloc(0) }))
+        .status,
+      200,
+    );
+    const emptyDownload = await tool('read_file', empty);
+    const emptyResponse = await fetch(emptyDownload.download_url);
+    assert.equal(emptyResponse.status, 200);
+    assert.equal((await emptyResponse.arrayBuffer()).byteLength, 0);
+    const dir = mkdtempSync(join(tmpdir(), 'coc-transfer-'));
+    try {
+      const transfer = (direction: string, url: string) =>
+        new Promise<void>((resolve, reject) => {
+          const child = execFile(
+            'python3',
+            ['scripts/mcp-transfer.py', direction, join(dir, direction)],
+            (error) => (error ? reject(error) : resolve()),
+          );
+          child.stdin!.end(url + '\n');
+        });
+      const large = randomBytes(21 * 1024 * 1024 + 1);
+      writeFileSync(join(dir, 'upload'), large);
+      const target = { ...binary, path: 'large.bin' };
+      const up = await tool('write_file', {
+        ...target,
+        instance: catalog.instance,
+        requestId: randomUUID(),
+      });
+      const prefix = large.subarray(0, 12345);
+      const startedUpload = await fetch(up.upload_url, {
+        method: 'PUT',
+        headers: {
+          'Content-Range': 'bytes 0-12344/' + large.length,
+          'X-Content-SHA256': createHash('sha256').update(large).digest('hex'),
+        },
+        body: prefix,
+      });
+      assert.equal(startedUpload.status, 200, await startedUpload.text());
+      await transfer('upload', up.upload_url);
+      const down = await tool('read_file', target);
+      assert.equal(down.size_bytes, large.length);
+      const startedDownload = await fetch(down.download_url, {
+        headers: { Range: 'bytes=0-12344' },
+      });
+      assert.equal(startedDownload.status, 206);
+      writeFileSync(
+        join(dir, 'download.part'),
+        Buffer.from(await startedDownload.arrayBuffer()),
+      );
+      writeFileSync(
+        join(dir, 'download.part.etag'),
+        startedDownload.headers.get('etag')!,
+      );
+      await transfer('download', down.download_url);
+      assert(readFileSync(join(dir, 'download')).equals(large));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     const createFile = { ...file, content: '文件 🌍', ...write };
     const execute = {
       projectId: 'project',
@@ -466,7 +588,9 @@ export async function checkCollaboration(
         (s: any) => s.id === started.id,
       ),
     );
+    const revokeLink = await tool('read_file', binary);
     const changed = await manage({ ...grant, projects: {}, operation: 'save' });
+    assert.equal((await fetch(revokeLink.download_url)).status, 410);
     for (const [name, input] of [
       ['send_message', args],
       ['read_updates', { sessionId }],

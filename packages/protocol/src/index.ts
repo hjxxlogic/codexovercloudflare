@@ -509,7 +509,7 @@ export const workspaceFileCommandSchema = z.discriminatedUnion('operation', [
       .number()
       .int()
       .min(0)
-      .max(20 * 1024 * 1024)
+      .max(1024 ** 3)
       .default(0),
     version: z.string().max(300).optional(),
   }),
@@ -521,7 +521,7 @@ export const workspaceFileCommandSchema = z.discriminatedUnion('operation', [
       .number()
       .int()
       .min(0)
-      .max(20 * 1024 * 1024),
+      .max(1024 ** 3),
     overwrite: z.boolean().default(false),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
   }),
@@ -533,7 +533,7 @@ export const workspaceFileCommandSchema = z.discriminatedUnion('operation', [
       .number()
       .int()
       .min(0)
-      .max(20 * 1024 * 1024),
+      .max(1024 ** 3),
     data: z.string().max(87384),
   }),
   z.object({

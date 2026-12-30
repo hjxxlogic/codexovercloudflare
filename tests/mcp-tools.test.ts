@@ -97,3 +97,18 @@ it('defaults Python to ten seconds and accepts only bounded whole seconds', () =
   for (const timeoutSeconds of [0, -1, 1.5, 86401, '10', null])
     expect(schema.safeParse({ ...args, timeoutSeconds }).success).toBe(false);
 });
+
+it('keeps inline and URL writes distinct and caps read offsets at 1 GiB', () => {
+  const file = { projectId: 'p', path: 'input.bin' };
+  const write = { ...file, instance: 'store', requestId: 'id' };
+  const schema = projectTools.write_file.schema;
+  expect(schema.safeParse(write).success).toBe(false);
+  expect(schema.parse({ ...write, action: 'url' }).overwrite).toBe(false);
+  expect(
+    schema.safeParse({ ...write, action: 'url', content: '' }).success,
+  ).toBe(false);
+  for (const offset of [1024 ** 3, 1024 ** 3 + 1])
+    expect(
+      projectTools.read_file.schema.safeParse({ ...file, offset }).success,
+    ).toBe(offset === 1024 ** 3);
+});

@@ -49,11 +49,11 @@ afterEach(() => {
   vi.useRealTimers();
   vi.mocked(api).mockReset();
 });
-function harness() {
+function harness(size = 150000, initialOffset = 0) {
   const journal = new Journal();
-  const data = Buffer.alloc(150000, 197);
+  const data = Buffer.alloc(size, 197);
   const sha256 = createHash('sha256').update(data).digest('hex');
-  let offset = 0,
+  let offset = initialOffset,
     begins = 0,
     publishes = 0,
     loseChunk = false,
@@ -89,7 +89,7 @@ function harness() {
         );
         return { confirmed: true };
       }
-      expect(stored.chunks?.join('')).toBeDefined();
+      expect(stored.blob ?? stored.chunks?.join('')).toBeDefined();
       if (exchange) expect(exchange.instance).toBe(instance + '_' + generation);
       let result: any;
       if (body.operation === 'begin') {
@@ -326,3 +326,16 @@ it.each(['begin', 'finish'] as const)(
     expect(h.publishes()).toBe(1);
   },
 );
+
+it('resumes a large IndexedDB Blob at the verified Agent offset and releases it on completion', async () => {
+  const offset = 20 * 1024 * 1024;
+  const h = harness(offset + 123, offset);
+  const client = h.client();
+  const id = await h.prepare(client);
+  expect((await uploadRecords(h.journal))[0].blob?.size).toBe(offset + 123);
+  await expect(
+    resumeUpload(h.journal, client, id, new AbortController().signal),
+  ).resolves.toMatchObject({ state: 'completed', sha256: h.sha256 });
+  expect(h.chunks).toEqual([offset]);
+  expect((await uploadRecords(h.journal))[0].blob).toBeUndefined();
+});

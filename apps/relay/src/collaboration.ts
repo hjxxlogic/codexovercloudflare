@@ -1,3 +1,4 @@
+import { FileLinks } from './mcp-transfer.ts';
 import {
   webCommandSchema,
   modelIdSchema,
@@ -51,9 +52,15 @@ const denied = (): never => {
   throw new AppError('FORBIDDEN', 'Collaborator permission required', 403);
 };
 export class CollaborationDO extends DurableObject<Env> {
+  private links = new FileLinks(this.ctx, this.env);
+  async alarm() {
+    await this.links.sweep();
+  }
   private serial = Promise.resolve();
   async fetch(req: Request) {
     try {
+      if (new URL(req.url).pathname === '/mcp')
+        return await this.links.serve(req);
       const data = await body(req);
       const task = this.serial.then(() =>
         this.handle(new URL(req.url).pathname, data),
@@ -257,6 +264,11 @@ export class CollaborationDO extends DurableObject<Env> {
       }
       if (typeof name === 'string' && Object.hasOwn(projectTools, name)) {
         if (path !== '/tool' || !grant) return denied();
+        if (
+          (name === 'read_file' || name === 'write_file') &&
+          args.action === 'url'
+        )
+          return await this.links.issue(channel, auth, grant, d.origin, args);
         return await projectCall(
           channel,
           host,

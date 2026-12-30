@@ -913,7 +913,7 @@ try {
         path: 'too-large',
         uploadId: 'large',
         sha256: 'a'.repeat(64),
-        size: 20 * 1024 * 1024 + 1,
+        size: 1024 ** 3 + 1,
       })
     ).r.status,
     400,

@@ -47,6 +47,7 @@ type Ledger = Usage & {
   scopes: Record<string, Usage>;
   commands: Record<string, number>;
   commandAccounting: 2;
+  uploadBytes?: Record<string, number>;
 };
 const charge = (key: IDBValidKey, value: unknown) =>
   new TextEncoder().encode(JSON.stringify([key, value])).length + 512;
@@ -81,7 +82,8 @@ export function commandReservation(
     state.records.every(
       (record: any) =>
         ['completed', 'failed'].includes(record?.phase) &&
-        !record.chunks?.length,
+        !record.chunks?.length &&
+        !record.blob,
     )
   )
     return actualBytes;
@@ -188,7 +190,28 @@ export class CacheBudget {
             commandReservation(old, 0, key) === 0
           ) {
             delete ledger.commands[identity];
+            if (ledger.uploadBytes) delete ledger.uploadBytes[identity];
           } else if (command) {
+            // JSON accounting excludes structured-clone Blob data. Keep an
+            // independent site-wide reservation so commands retain headroom.
+            if (String(key[1]) === 'delivery-outbox-upload:v2') {
+              const uploads = (ledger.uploadBytes ??= {});
+              const bytes =
+                (value as any)?.records?.reduce(
+                  (n: number, r: any) =>
+                    n + (r.blob instanceof Blob ? r.blob.size : 0),
+                  0,
+                ) ?? 0;
+              if (bytes) uploads[identity] = bytes;
+              else delete uploads[identity];
+              if (
+                Object.values(uploads).reduce((a, b) => a + b, 0) >
+                1024 ** 3
+              ) {
+                this.fail('command');
+                return;
+              }
+            }
             const reserved = ledger.commands[identity] ?? 0;
             const required = commandReservation(value, size, key);
             if (

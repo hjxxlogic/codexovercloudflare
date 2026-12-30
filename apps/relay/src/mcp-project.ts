@@ -14,6 +14,7 @@ export const mutation = {
   instance: idSchema.describe('operation instance from list_projects'),
 };
 const file = {
+  action: z.enum(['inline', 'url']).default('inline'),
   projectId: idSchema,
   path: z
     .string()
@@ -49,26 +50,35 @@ export const projectTools = {
   },
   read_file: {
     description:
-      'Read a project file up to 20 MiB. Continue with nextOffset (bytes) and version while more is true. Use base64 for binary files.',
+      'Read up to 1 GiB. For large or binary files use action=url to get a one-hour download_url (GET, Range supported). Inline: Continue with nextOffset (bytes) and version while more is true. Use base64 for binary files.',
     schema: z
       .object({
         ...file,
-        offset: z.number().int().nonnegative().default(0),
+        offset: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(1024 ** 3)
+          .default(0),
         version: z.string().min(1).max(512).optional(),
       })
       .strict(),
   },
   write_file: {
     description:
-      'Create a project file or replace its entire contents with overwrite=true. Up to 64 KiB decoded. Parent directory must exist.',
+      'Create a project file or replace its entire contents with overwrite=true. Inline: up to 64 KiB decoded. For binary files up to 1 GiB use action=url without content for a one-hour upload_url. PUT up to 4 MiB per request, with Content-Range and whole-file X-Content-SHA256 for segments. HEAD returns Upload-Offset. Parent directory must exist.',
     schema: z
       .object({
         ...file,
-        content: z.string().max(87384),
+        content: z.string().max(87384).optional(),
         overwrite: z.boolean().default(false),
         ...mutation,
       })
-      .strict(),
+      .strict()
+      .refine((a) => (a.action === 'url') === (a.content === undefined), {
+        path: ['content'],
+        message: 'Supply content only for inline writes',
+      }),
   },
 };
 export type ProjectTool = keyof typeof projectTools;
@@ -117,7 +127,10 @@ export async function projectCall(
   const root = '/hosts/' + host;
   const files = root + '/files';
   if (name === 'read_file') {
-    const { encoding, ...args } = projectTools.read_file.schema.parse(input);
+    const { encoding, action, ...args } =
+      projectTools.read_file.schema.parse(input);
+    if (action === 'url')
+      throw new AppError('INVALID_REQUEST', 'Expected inline read');
     return decodeFile(
       await endpointCall(channel, files, { operation: 'read', ...args }),
       encoding,
@@ -146,6 +159,8 @@ export async function projectCall(
       args.async ? undefined : args.timeoutSeconds * 1000 + 45000,
     );
 
+  if (args.content === undefined)
+    throw new AppError('INVALID_REQUEST', 'Expected inline content');
   const bytes = Buffer.from(args.content, args.encoding);
   if (args.encoding === 'base64' && bytes.toString('base64') !== args.content)
     throw new AppError('INVALID_ENCODING', 'Expected standard padded base64');

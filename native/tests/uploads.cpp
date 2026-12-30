@@ -4,6 +4,7 @@
 #include "coc/store.hpp"
 #include <fstream>
 #include <iostream>
+#include <openssl/evp.h>
 using namespace coc;
 namespace {
 void check(bool value, const char *message) {
@@ -26,6 +27,21 @@ struct Temp {
 };
 void recovery() {
   Temp temp;
+  {
+    Store store(temp.path + "/state");
+    WorkspaceFiles files(store);
+    const auto read = [&](int64_t offset) {
+      return files.request(temp.path, "workspace-write", "owner",
+                           {{"operation", "read"}, {"path", "large.bin"}, {"offset", offset}});
+    };
+    const auto path = temp.path + "/large.bin";
+    std::ofstream(path, std::ios::binary).seekp((1LL << 30) - 1).put('x');
+    const auto last = read((1LL << 30) - 1);
+    check(last.at("data") == "eA==" && last.at("offset") == (1LL << 30), "1 GiB boundary");
+    std::ofstream(path, std::ios::binary | std::ios::app).put('y');
+    rejects([&] { read(0); }, "FILE_TOO_LARGE");
+    std::filesystem::remove(path);
+  }
   const Json start = {{"operation", "begin"},
                       {"uploadId", "original"},
                       {"path", "proof.bin"},
@@ -191,6 +207,50 @@ void storage_failure() {
         "Remove test storage fault");
   sqlite3_close(fault);
 }
+// Opt in because this writes a full GiB to the test volume.
+void large_transfer() {
+  Temp temp;
+  Store store(temp.path + "/state");
+  WorkspaceFiles files(store);
+  const auto call = [&](Json d) {
+    if (d.at("operation") != "read") {
+      d["uploadId"] = "large";
+      if (d.at("operation") != "begin")
+        d["agentInstance"] = store.delivery_instance();
+    }
+    return files.request(temp.path, "workspace-write", "owner", d);
+  };
+  constexpr int64_t size = 1LL << 30, chunk = 65536;
+  // bytes(range(256)) repeated 2^22 times.
+  const std::string hash = "2c06ade942ee3f17a048dd1064b2fab046a4bb95386d8bb41b68dc6711ac2af3";
+  std::vector<unsigned char> bytes(chunk);
+  for (size_t i = 0; i < bytes.size(); ++i)
+    bytes[i] = static_cast<unsigned char>(i);
+  std::string data(4 * ((chunk + 2) / 3) + 1, '\0');
+  data.resize(EVP_EncodeBlock(reinterpret_cast<unsigned char *>(data.data()), bytes.data(), chunk));
+  const Json begin = {
+      {"operation", "begin"}, {"path", "large.bin"}, {"size", size}, {"sha256", hash}};
+  call(begin);
+  for (int64_t offset = 0; offset < size; offset += chunk) {
+    if (offset == size / 2) {
+      check(call(begin).at("offset") == offset, "Resumed begin offset");
+      check(call({{"operation", "status"}}).at("offset") == offset, "Resumed status offset");
+    }
+    check(call({{"operation", "chunk"}, {"offset", offset}, {"data", data}}).at("offset") ==
+              offset + chunk,
+          "Large upload offset");
+  }
+  check(call({{"operation", "finish"}, {"sha256", hash}}).at("sha256") == hash,
+        "Large upload digest");
+  Json request = {{"operation", "read"}, {"path", "large.bin"}};
+  for (int64_t offset = 0; offset < size; offset += chunk) {
+    request["offset"] = offset;
+    const auto page = call(request);
+    check(page.at("offset") == offset + chunk && page.at("data") == data, "Large download content");
+    request["version"] = page.at("version");
+  }
+  std::cout << "PASS: 1 GiB upload, resume, checksum and download\n";
+}
 void capacities() {
   Temp temp;
   Store store(temp.path);
@@ -233,8 +293,10 @@ void capacities() {
       "UPLOAD_EXISTS");
 }
 } // namespace
-int main() {
+int main(int argc, char **argv) {
   try {
+    if (argc == 2 && std::string(argv[1]) == "--large")
+      large_transfer();
     for (const auto &fixture :
          read_json(std::filesystem::path(COC_SOURCE_DIR) / "tests/upload-binding-fixtures.json")) {
       if (fixture.value("error", false))

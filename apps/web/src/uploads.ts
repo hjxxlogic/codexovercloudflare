@@ -1,3 +1,4 @@
+import { sha256 as incrementalHash } from '@noble/hashes/sha2.js';
 import { recoveryDelay } from './recovery.ts';
 import { api, ApiError, retryable } from './api.ts';
 import type { HistoryCache } from './history.ts';
@@ -15,6 +16,7 @@ export type UploadRecord = {
   sha256: string;
   digest: string;
   chunks?: string[];
+  blob?: Blob;
   instance?: string;
   phase:
     'queued' | 'uploading' | 'finishing' | 'completed' | 'failed' | 'unknown';
@@ -71,6 +73,24 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>) {
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
 }
+async function hashBlob(blob: Blob, signal: AbortSignal) {
+  const hash = incrementalHash.create();
+  const step = 4 * 1024 * 1024;
+  for (let offset = 0; offset < blob.size; offset += step) {
+    signal.throwIfAborted();
+    hash.update(
+      new Uint8Array(await blob.slice(offset, offset + step).arrayBuffer()),
+    );
+  }
+  return Array.from(hash.digest(), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+function encodeChunk(bytes: Uint8Array) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
 async function intentionDigest(record: Omit<UploadRecord, 'digest' | 'phase'>) {
   return sha256(
     new TextEncoder().encode(
@@ -93,11 +113,7 @@ export async function prepareUpload(
   options: Pick<UploadRecord, 'host' | 'project' | 'path' | 'overwrite'>,
   signal: AbortSignal,
 ): Promise<string> {
-  if (
-    file.size > 20 * 1024 * 1024 ||
-    !options.path ||
-    options.path.length > 4096
-  )
+  if (file.size > 1024 ** 3 || !options.path || options.path.length > 4096)
     throw new ApiError(
       'MESSAGE_TOO_LARGE',
       'Upload exceeds its reserved slot',
@@ -106,14 +122,15 @@ export async function prepareUpload(
   // Shared peer/global locks bound file materialization before the IndexedDB admission.
   return operations.exchange(signal, async () => {
     signal.throwIfAborted();
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const hash = await sha256(bytes);
-    const chunks: string[] = [];
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      let binary = '';
-      for (const byte of bytes.subarray(offset, offset + chunkSize))
-        binary += String.fromCharCode(byte);
-      chunks.push(btoa(binary));
+    // Keep large originals as IndexedDB Blobs. Only legacy-sized files fit
+    // as base64 JSON in the bounded command journal.
+    const blob = file.size > 20 * 1024 * 1024 ? file.slice() : undefined;
+    const chunks = blob ? undefined : ([] as string[]);
+    const hash = await hashBlob(file, signal);
+    if (chunks) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      for (let offset = 0; offset < bytes.length; offset += chunkSize)
+        chunks.push(encodeChunk(bytes.subarray(offset, offset + chunkSize)));
     }
     signal.throwIfAborted();
     const id = crypto.randomUUID();
@@ -132,7 +149,13 @@ export async function prepareUpload(
           'Resolve the original pending upload before creating another intention',
           429,
         );
-      current.records.push({ ...original, digest, chunks, phase: 'queued' });
+      current.records.push({
+        ...original,
+        digest,
+        chunks,
+        blob,
+        phase: 'queued',
+      });
       return current;
     });
     return id;
@@ -192,37 +215,51 @@ export async function resumeUpload(
         if (
           !Number.isSafeInteger(record.size) ||
           record.size < 0 ||
-          record.size > 20 * 1024 * 1024 ||
-          !Array.isArray(record.chunks) ||
-          record.chunks.length !== Math.ceil(record.size / chunkSize)
+          record.size > 1024 ** 3
         )
-          throw mismatch('Original upload body is missing');
+          throw mismatch('Invalid original file size');
         if ((await intentionDigest(record)) !== record.digest)
           throw mismatch('Original upload target changed');
-        const bytes = new Uint8Array(record.size);
-        for (let index = 0; index < record.chunks.length; index++) {
+        if (record.blob !== undefined) {
           if (
-            typeof record.chunks[index] !== 'string' ||
-            record.chunks[index].length > 87384
+            !(record.blob instanceof Blob) ||
+            record.blob.size !== record.size ||
+            record.chunks !== undefined ||
+            (await hashBlob(record.blob, signal)) !== record.sha256
           )
-            throw mismatch('Invalid original upload chunk');
-          let binary: string;
-          try {
-            binary = atob(record.chunks[index]);
-          } catch {
-            throw mismatch('Invalid original upload encoding');
+            throw mismatch('Original upload checksum changed');
+        } else {
+          if (
+            record.size > 20 * 1024 * 1024 ||
+            !Array.isArray(record.chunks) ||
+            record.chunks.length !== Math.ceil(record.size / chunkSize)
+          )
+            throw mismatch('Original upload body is missing');
+          const bytes = new Uint8Array(record.size);
+          for (let index = 0; index < record.chunks.length; index++) {
+            if (
+              typeof record.chunks[index] !== 'string' ||
+              record.chunks[index].length > 87384
+            )
+              throw mismatch('Invalid original upload chunk');
+            let binary: string;
+            try {
+              binary = atob(record.chunks[index]);
+            } catch {
+              throw mismatch('Invalid original upload encoding');
+            }
+            if (
+              binary.length !==
+                Math.min(chunkSize, record.size - index * chunkSize) ||
+              btoa(binary) !== record.chunks[index]
+            )
+              throw mismatch('Original upload chunk changed');
+            for (let i = 0; i < binary.length; i++)
+              bytes[index * chunkSize + i] = binary.charCodeAt(i);
           }
-          if (
-            binary.length !==
-              Math.min(chunkSize, record.size - index * chunkSize) ||
-            btoa(binary) !== record.chunks[index]
-          )
-            throw mismatch('Original upload chunk changed');
-          for (let i = 0; i < binary.length; i++)
-            bytes[index * chunkSize + i] = binary.charCodeAt(i);
+          if ((await sha256(bytes)) !== record.sha256)
+            throw mismatch('Original upload checksum changed');
         }
-        if ((await sha256(bytes)) !== record.sha256)
-          throw mismatch('Original upload checksum changed');
         signal.throwIfAborted();
         const endpoint = `/hosts/${record.host}/files`;
         if (record.phase === 'queued') {
@@ -329,7 +366,15 @@ export async function resumeUpload(
               const chunk = await raw({
                 operation: 'chunk',
                 offset,
-                data: record.chunks![offset / chunkSize],
+                data: record.blob
+                  ? encodeChunk(
+                      new Uint8Array(
+                        await record.blob
+                          .slice(offset, offset + chunkSize)
+                          .arrayBuffer(),
+                      ),
+                    )
+                  : record.chunks![offset / chunkSize],
               });
               if (
                 !Number.isSafeInteger(chunk.offset) ||
@@ -384,6 +429,7 @@ export async function resumeUpload(
           current.phase = 'completed';
           current.result = result;
           delete current.chunks;
+          delete current.blob;
         });
         return result;
       } catch (error) {
@@ -400,6 +446,7 @@ export async function resumeUpload(
               current.phase = 'failed';
               current.error = original.result!.error!.message;
               delete current.chunks;
+              delete current.blob;
             }).catch(() => {});
         }
         // Transport uncertainty retries above; an endpoint terminal or storage conflict pauses the fixed intention.

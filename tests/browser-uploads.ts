@@ -45,7 +45,7 @@ try {
   await open();
   const original = await page.evaluate(async () => {
     const g = globalThis as any;
-    const bytes = new Uint8Array(20 * 1024 * 1024).fill(197);
+    const bytes = new Uint8Array(24 * 1024 * 1024).fill(197);
     const id = await g.prepareUpload(
       g.cache,
       g.client,
@@ -63,23 +63,18 @@ try {
       id,
       sha256: record.sha256,
       size: record.size,
-      chunks: record.chunks.length,
+      blobSize: record.blob.size,
     };
   });
-  assert.equal(original.size, 20 * 1024 * 1024);
-  assert.equal(original.chunks, 320);
+  assert.equal(original.size, 24 * 1024 * 1024);
+  assert.equal(original.blobSize, original.size);
   // A page restart must retain the full original, independently of ordinary cache clear.
   await open();
   const recovered = await page.evaluate(async () => {
     const g = globalThis as any;
     await g.cache.clear();
     const record = (await g.uploadRecords(g.cache))[0];
-    const bytes = new Uint8Array(record.size);
-    record.chunks.forEach((chunk: string, index: number) => {
-      const binary = atob(chunk);
-      for (let i = 0; i < binary.length; i++)
-        bytes[index * 65536 + i] = binary.charCodeAt(i);
-    });
+    const bytes = await record.blob.arrayBuffer();
     const sha256 = [
       ...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     ]
@@ -106,7 +101,7 @@ try {
     g.cache.close();
     return {
       id: record.id,
-      size: bytes.length,
+      size: bytes.byteLength,
       sha256,
       refused,
       phase: record.phase,
@@ -122,7 +117,7 @@ try {
   );
   await context.close();
   console.log(
-    'PASS: full 20 MiB upload admission, real IndexedDB restart, checksum, clear isolation and pending-file backpressure',
+    'PASS: 24 MiB Blob upload admission, real IndexedDB restart, checksum, clear isolation and pending-file backpressure',
   );
 } finally {
   await browser.close();

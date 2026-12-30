@@ -1,4 +1,5 @@
 #include "coc/files.hpp"
+#include "coc/credit.hpp"
 #include "coc/store.hpp"
 #include "coc/windows.hpp"
 #include <aclapi.h>
@@ -10,7 +11,7 @@
 #include <winternl.h>
 namespace coc {
 namespace {
-constexpr int64_t file_limit = 20 * 1024 * 1024, chunk_limit = 64 * 1024;
+constexpr int64_t chunk_limit = 64 * 1024;
 [[noreturn]] void failed() {
   auto code = GetLastError();
   if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS)
@@ -286,7 +287,7 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
     return {{"entries", data},
             {"next", more ? Json(page.rbegin()->first) : Json()},
             {"writable", sandbox == "workspace-write"},
-            {"maxSize", file_limit}};
+            {"maxSize", credit::upload_file}};
   }
   if (operation == "read") {
     auto parts = components(d.at("path"));
@@ -295,8 +296,8 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
     Directory parent(root, parts, parts.size() - 1);
     auto file = open_file(parent, wide(parts.back()), GENERIC_READ);
     auto size = size_of(information(file.get()));
-    if (size > file_limit)
-      throw Error("FILE_TOO_LARGE", "File exceeds 20 MiB");
+    if (size > credit::upload_file)
+      throw Error("FILE_TOO_LARGE", "File exceeds transfer limit");
     auto offset = d.value("offset", int64_t(0));
     if (offset < 0 || uint64_t(offset) > size)
       throw Error("INVALID_REQUEST", "Invalid download offset");
@@ -352,8 +353,8 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
       throw Error("CAPACITY", "At most four concurrent file uploads");
     auto parts = components(d.at("path"));
     auto size = d.value("size", int64_t(-1));
-    if (parts.empty() || size < 0 || size > file_limit)
-      throw Error("INVALID_REQUEST", "Select a file up to 20 MiB");
+    if (parts.empty() || size < 0 || size > credit::upload_file)
+      throw Error("INVALID_REQUEST", "Invalid file size or path");
     auto upload = std::make_unique<Upload>();
     upload->parent = std::make_unique<Directory>(root, parts, parts.size() - 1);
     upload->name = wide(parts.back());

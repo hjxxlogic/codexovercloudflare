@@ -1,4 +1,5 @@
 #include "coc/files.hpp"
+#include "coc/credit.hpp"
 #include "coc/store.hpp"
 #include <algorithm>
 #include <cerrno>
@@ -12,7 +13,7 @@
 #include <vector>
 namespace coc {
 namespace {
-constexpr int64_t file_limit = 20 * 1024 * 1024, chunk_limit = 64 * 1024;
+constexpr int64_t chunk_limit = 64 * 1024;
 struct Fd {
   int value;
   explicit Fd(int v) : value(v) {}
@@ -225,7 +226,7 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
     return {{"entries", data},
             {"next", more ? Json(page.rbegin()->first) : Json()},
             {"writable", sandbox == "workspace-write"},
-            {"maxSize", file_limit}};
+            {"maxSize", credit::upload_file}};
   }
   if (operation == "read") {
     auto parts = components(d.at("path"));
@@ -241,8 +242,8 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
       failed();
     if (!S_ISREG(st.st_mode))
       throw Error("FORBIDDEN", "Only regular files can be downloaded");
-    if (st.st_size > file_limit)
-      throw Error("FILE_TOO_LARGE", "File exceeds the 20 MiB transfer limit");
+    if (st.st_size > credit::upload_file)
+      throw Error("FILE_TOO_LARGE", "File exceeds transfer limit");
     auto offset = d.value("offset", int64_t(0));
     if (offset < 0 || offset > st.st_size)
       throw Error("INVALID_REQUEST", "Invalid download offset");
@@ -305,8 +306,8 @@ Json WorkspaceFiles::request(const std::string &root, const std::string &sandbox
       throw Error("CAPACITY", "At most four concurrent file uploads");
     auto parts = components(d.at("path"));
     auto size = d.value("size", int64_t(-1));
-    if (parts.empty() || size < 0 || size > file_limit)
-      throw Error("INVALID_REQUEST", "Select a file up to 20 MiB");
+    if (parts.empty() || size < 0 || size > credit::upload_file)
+      throw Error("INVALID_REQUEST", "Invalid file size or path");
     auto upload = std::make_unique<Upload>();
     upload->parent = directory(root, parts, parts.size() - 1);
     upload->name = parts.back();

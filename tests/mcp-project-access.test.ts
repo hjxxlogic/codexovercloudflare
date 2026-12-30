@@ -183,3 +183,59 @@ it('checks the OAuth subject and prevents owner fallback before accessing the co
   await run();
   expect(find).toHaveBeenCalledWith(JSON.stringify(['h', 'account']));
 });
+
+it('binds transfer secrets to the issuing origin and expires them before opening another channel', async () => {
+  const storage = new MemoryStorage();
+  const service = new CollaborationDO(
+    { storage, id: 'a'.repeat(64) } as unknown as DurableObjectState,
+    {} as never,
+  );
+  const grant = {
+    id: 'g',
+    generation: 'gen',
+    revision: 'r',
+    projects: { p: true },
+  };
+  await storage.put('grant:g', grant);
+  const response = await service.fetch(
+    new Request('https://internal/tool', {
+      method: 'POST',
+      body: JSON.stringify({
+        auth: { role: 'web', hostId: 'h', hash: 'parent' },
+        origin: 'https://files.example',
+        delegation: grant,
+        name: 'write_file',
+        args: {
+          action: 'url',
+          path: 'output',
+          projectId: 'p',
+          requestId: 'original',
+          instance: 'stable',
+          overwrite: false,
+        },
+      }),
+    }),
+  );
+  const { upload_url, expires_at } = (await response.json()) as any;
+  const url = new URL(upload_url);
+  expect(JSON.stringify([...storage.values])).not.toContain(
+    url.searchParams.get('key'),
+  );
+  url.hostname = 'another.example';
+  expect((await service.fetch(new Request(url))).status).toBe(410);
+  url.hostname = 'files.example';
+  url.searchParams.set('key', 'invalid');
+  expect((await service.fetch(new Request(url))).status).toBe(410);
+  const clock = vi
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.parse(expires_at) + 1);
+  try {
+    expect(
+      (await service.fetch(new Request(upload_url, { method: 'HEAD' }))).status,
+    ).toBe(410);
+    await service.alarm();
+    expect((await storage.list({ prefix: 'file:' })).size).toBe(0);
+  } finally {
+    clock.mockRestore();
+  }
+});

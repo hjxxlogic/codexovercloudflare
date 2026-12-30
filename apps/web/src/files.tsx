@@ -39,7 +39,7 @@ export function WorkspaceFiles({
   const [writable, setWritable] = useState<boolean | undefined>();
   const [fraction, setFraction] = useState(0);
   const [unknownUpload, setUnknownUpload] = useState<string>();
-  const [limit, setLimit] = useState(20 * 1024 * 1024);
+  const [limit, setLimit] = useState(1024 ** 3);
   const [loading, setLoading] = useState(false);
   const [file, setFile] = useState<File>();
   const [name, setName] = useState('');

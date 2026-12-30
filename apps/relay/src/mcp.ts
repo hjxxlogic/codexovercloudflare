@@ -124,6 +124,18 @@ export async function mcpRoute(
   const url = new URL(req.url),
     origin = url.origin,
     resource = origin + '/mcp';
+  if (url.pathname === '/mcp' && url.searchParams.has('transfer')) {
+    const id = url.searchParams.get('transfer')!;
+    if (!/^[a-f0-9]{64}$/.test(id)) return new Response(null, { status: 404 });
+    const ns = env.COLLABORATION!;
+    let target: DurableObjectId;
+    try {
+      target = ns.idFromString(id);
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+    return ns.get(target).fetch(req);
+  }
   const server = new OAuthAuthorizationServer<Env>({
     issuer: origin,
     resources: [resource],
@@ -322,6 +334,7 @@ export async function mcpRoute(
     const data = await collaboration(env, auth, '/tool', {
       delegation,
       clientId: valid.clientId,
+      origin,
       name,
       args,
     });

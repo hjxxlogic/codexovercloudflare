@@ -31,7 +31,7 @@ export async function readFile(
       bytes.length !== Math.min(chunkSize, size - requested)
     )
       throw new Error('下载内容发生变化或不完整，请重试。');
-    parts.push(bytes);
+    parts.push(new Blob([bytes]));
     offset = result.offset;
   };
   append(first, 0);
