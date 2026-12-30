@@ -1009,7 +1009,7 @@ MCP 历史中每条工具事件的 `data.preview` 最多包含前 100 个 Unicod
 
 ### MCP 大文件与断点续传
 
-传输最大 1 GiB（1,073,741,824 字节）的文件时，使用 `action: "url"`。文件字节通过 HTTP 传输，无需将二进制数据放进对话。先用 `list_projects` 获取实际的 `projectId` 和 `instance`。以下分别是 `read_file` 和 `write_file` 参数示例。
+从 0.6.40 起，传输最大 1 GiB（1,073,741,824 字节）的文件时，使用 `action: "url"`。文件字节通过 HTTP 传输，无需将二进制数据放进对话。先用 `list_projects` 获取实际的 `projectId` 和 `instance`。以下分别是 `read_file` 和 `write_file` 参数示例。
 
 ```json
 { "projectId": "demo", "path": "results/wave.bin", "action": "url" }
