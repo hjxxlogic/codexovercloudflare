@@ -27,8 +27,10 @@ Wrangler 上传后重新绑定自定义域名时返回 100117，命令非零退�
 | coc-0.6.40-linux-x86_64-ubuntu20.04.tar.gz | `f4325e59be925f1e44c5f157f3f425613879bbf361dee69edcb31f8d95efe4ac` |
 | coc-0.6.40-windows-x64.zip | `7092604241da159a620356ee1c4339bf2179d0f7b113e35c9c60bf4f32adc905` |
 | codex-over-cloudflare-0.6.40-source.tar.gz | `173f4faa8866b9c312184dca9711a451e65ed35bd80308da02c07915e2a907c2` |
-| ubuntu Agent 候选二进制 | `6e6361e06c0157ad3506ba943c4b2365433a4df36dd0ef28592b1dc9412cf6f6` |
+| ubuntu Agent 运行中二进制 | `6e6361e06c0157ad3506ba943c4b2365433a4df36dd0ef28592b1dc9412cf6f6` |
 
 ## 本机 ubuntu Agent
 
 通过 `scripts/deploy-agent.py --push --push-remote github` 推送源码。部署使用该次 Actions 的 linux-musl 制品，已核验摘要和来源。云端核验后对本机 ubuntu 的 coc-agent.service 启动空闲等待。首次检查时仍有一个运行中的会话，原版本 0.6.39。未使用强制重启选项。
+
+等待期间，本机已有的自动更新器于 16:13 先安装 0.6.40，旧版 0.6.39 保存在 `coc-agent.previous`。16:13:50 部署脚本在确认空闲后再次安装相同的 0.6.40 制品并重启服务，脚本的时间戳备份也是 0.6.40。120 秒检查通过，服务已连接，运行进程的可执行文件 SHA-256 与 CI 制品中提取的 Agent 一致，提交和源码摘要匹配。未更新本机 CLI。
